@@ -196,51 +196,74 @@ def send_via_lark_cli(chat_id, title, content_markdown):
         print(f"Error running Lark CLI: {e}", file=sys.stderr)
         return False
 
-def extract_paragraph_with_context(chapter, initial_idx):
+def parse_paragraph_item(paragraphs, idx):
+    item = paragraphs[idx]
+    if isinstance(item, dict):
+        orig = item.get("original", "").strip()
+        trans = item.get("translation", "").strip()
+        notes_raw = item.get("notes", [])
+        notes = notes_raw if isinstance(notes_raw, list) else ([notes_raw] if notes_raw else [])
+        return orig, trans, notes
+    else:
+        return str(item).strip(), "", []
+
+def extract_meaningful_paragraph(chapter, initial_idx, min_target_length=60):
     """
-    Selects paragraph at initial_idx and if it is too short (< 25 chars),
-    merges adjacent paragraphs to provide meaningful context.
+    Smart paragraph extraction for all classics (Jingang Jing, Daodejing, Lunyu, Yijing, etc.):
+    If the initial paragraph is too short (< 60 chars) or a transitional sentence,
+    automatically expands and merges adjacent paragraphs to form a meaningful, coherent text block.
     """
     paragraphs = chapter.get("paragraphs", [])
     if not paragraphs:
         return "", "", []
-    
-    p = paragraphs[initial_idx]
-    
-    # Parse base format
-    pre_translation = ""
-    pre_notes = []
-    
-    if isinstance(p, dict):
-        orig_parts = [p.get("original", "")]
-        pre_translation = p.get("translation", "")
-        notes_raw = p.get("notes", [])
-        if isinstance(notes_raw, list):
-            pre_notes = notes_raw
-        elif isinstance(notes_raw, str):
-            pre_notes = [notes_raw]
-    else:
-        orig_parts = [str(p)]
         
-    combined_text = orig_parts[0].strip()
+    start_idx = initial_idx
+    end_idx = initial_idx
     
-    # If text is too short (< 25 chars), try to append subsequent paragraphs
-    curr_idx = initial_idx
-    while len(combined_text) < 25 and curr_idx + 1 < len(paragraphs):
-        curr_idx += 1
-        nxt = paragraphs[curr_idx]
-        nxt_text = nxt.get("original", "") if isinstance(nxt, dict) else str(nxt)
-        combined_text += "\n" + nxt_text.strip()
+    orig_list = []
+    trans_list = []
+    notes_list = []
+    
+    o, t, n = parse_paragraph_item(paragraphs, initial_idx)
+    orig_list.append(o)
+    if t: trans_list.append(t)
+    notes_list.extend(n)
+    
+    curr_len = len(o)
+    
+    def is_transitional_or_short(text):
+        if len(text) < min_target_length:
+            return True
+        short_triggers = ["如是我聞：", "爾時，世尊而說偈言：", "「不也，世尊！」", "「唯然。世尊！願樂欲聞。」", "子曰：", "○"]
+        for tr in short_triggers:
+            if text == tr or (text.startswith(tr) and len(text) < 30):
+                return True
+        return False
         
-    # If still too short, try prepending prior paragraphs
-    curr_idx = initial_idx
-    while len(combined_text) < 25 and curr_idx - 1 >= 0:
-        curr_idx -= 1
-        prv = paragraphs[curr_idx]
-        prv_text = prv.get("original", "") if isinstance(prv, dict) else str(prv)
-        combined_text = prv_text.strip() + "\n" + combined_text
+    while end_idx + 1 < len(paragraphs) and (curr_len < min_target_length or is_transitional_or_short("\n".join(orig_list))):
+        end_idx += 1
+        o_next, t_next, n_next = parse_paragraph_item(paragraphs, end_idx)
+        orig_list.append(o_next)
+        if t_next: trans_list.append(t_next)
+        notes_list.extend(n_next)
+        curr_len += len(o_next)
+        if curr_len >= 300:
+            break
+            
+    while start_idx - 1 >= 0 and curr_len < min_target_length:
+        start_idx -= 1
+        o_prev, t_prev, n_prev = parse_paragraph_item(paragraphs, start_idx)
+        orig_list.insert(0, o_prev)
+        if t_prev: trans_list.insert(0, t_prev)
+        notes_list = n_prev + notes_list
+        curr_len += len(o_prev)
+        if curr_len >= 300:
+            break
 
-    return combined_text, pre_translation, pre_notes
+    combined_orig = "\n".join(orig_list)
+    combined_trans = "\n".join(trans_list) if trans_list else ""
+    
+    return combined_orig, combined_trans, notes_list
 
 def main():
     if hasattr(sys.stdout, 'reconfigure'):
@@ -285,13 +308,13 @@ def main():
             continue
             
         initial_idx = random.randrange(len(paragraphs))
-        original_text, pre_translation, pre_notes = extract_paragraph_with_context(chapter, initial_idx)
+        original_text, pre_translation, pre_notes = extract_meaningful_paragraph(chapter, initial_idx)
         
         if not original_text or len(original_text.strip()) < 5:
             continue
             
         print(f"[Attempt {attempt+1}/{max_attempts}] Picked: {title} - {chapter_title}")
-        print(f"Original Text snippet: {original_text[:30]}...")
+        print(f"Original Text (length {len(original_text)}):\n{original_text[:60]}...")
         
         translation = pre_translation
         explanation = ""
