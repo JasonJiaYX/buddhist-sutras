@@ -2,6 +2,7 @@ import json
 import os
 import random
 import sys
+import time
 import subprocess
 import urllib.request
 import urllib.parse
@@ -85,30 +86,36 @@ def load_feishu_webhook():
     return None
 
 def call_gemini_api(prompt, system_instruction, api_key):
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
-    contents = {
-        "contents": [{"parts": [{"text": prompt}]}],
-        "systemInstruction": {"parts": [{"text": system_instruction}]},
-        "generationConfig": {"responseMimeType": "application/json"}
-    }
-    req_data = json.dumps(contents).encode("utf-8")
-    req = urllib.request.Request(
-        url,
-        data=req_data,
-        headers={"Content-Type": "application/json"},
-        method="POST"
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=60) as res:
-            response_data = json.loads(res.read().decode("utf-8"))
-            candidates = response_data.get("candidates", [])
-            if candidates:
-                text = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "")
-                return text
-            return None
-    except Exception as e:
-        print(f"Gemini API call failed: {e}", file=sys.stderr)
-        return None
+    models = ["gemini-2.0-flash", "gemini-1.5-flash", "gemini-1.5-pro"]
+    for model in models:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+        contents = {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "systemInstruction": {"parts": [{"text": system_instruction}]},
+            "generationConfig": {"responseMimeType": "application/json"}
+        }
+        req_data = json.dumps(contents).encode("utf-8")
+        
+        # Up to 3 retries per model with exponential backoff
+        for attempt in range(3):
+            try:
+                req = urllib.request.Request(
+                    url,
+                    data=req_data,
+                    headers={"Content-Type": "application/json"},
+                    method="POST"
+                )
+                with urllib.request.urlopen(req, timeout=45) as res:
+                    response_data = json.loads(res.read().decode("utf-8"))
+                    candidates = response_data.get("candidates", [])
+                    if candidates:
+                        text = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "")
+                        if text and text.strip():
+                            return text
+            except Exception as e:
+                print(f"Gemini API ({model}, attempt {attempt+1}) failed: {e}", file=sys.stderr)
+                time.sleep(2 ** attempt)
+    return None
 
 def extract_json_from_response(text):
     if not text:
@@ -189,6 +196,52 @@ def send_via_lark_cli(chat_id, title, content_markdown):
         print(f"Error running Lark CLI: {e}", file=sys.stderr)
         return False
 
+def extract_paragraph_with_context(chapter, initial_idx):
+    """
+    Selects paragraph at initial_idx and if it is too short (< 25 chars),
+    merges adjacent paragraphs to provide meaningful context.
+    """
+    paragraphs = chapter.get("paragraphs", [])
+    if not paragraphs:
+        return "", "", []
+    
+    p = paragraphs[initial_idx]
+    
+    # Parse base format
+    pre_translation = ""
+    pre_notes = []
+    
+    if isinstance(p, dict):
+        orig_parts = [p.get("original", "")]
+        pre_translation = p.get("translation", "")
+        notes_raw = p.get("notes", [])
+        if isinstance(notes_raw, list):
+            pre_notes = notes_raw
+        elif isinstance(notes_raw, str):
+            pre_notes = [notes_raw]
+    else:
+        orig_parts = [str(p)]
+        
+    combined_text = orig_parts[0].strip()
+    
+    # If text is too short (< 25 chars), try to append subsequent paragraphs
+    curr_idx = initial_idx
+    while len(combined_text) < 25 and curr_idx + 1 < len(paragraphs):
+        curr_idx += 1
+        nxt = paragraphs[curr_idx]
+        nxt_text = nxt.get("original", "") if isinstance(nxt, dict) else str(nxt)
+        combined_text += "\n" + nxt_text.strip()
+        
+    # If still too short, try prepending prior paragraphs
+    curr_idx = initial_idx
+    while len(combined_text) < 25 and curr_idx - 1 >= 0:
+        curr_idx -= 1
+        prv = paragraphs[curr_idx]
+        prv_text = prv.get("original", "") if isinstance(prv, dict) else str(prv)
+        combined_text = prv_text.strip() + "\n" + combined_text
+
+    return combined_text, pre_translation, pre_notes
+
 def main():
     if hasattr(sys.stdout, 'reconfigure'):
         sys.stdout.reconfigure(encoding='utf-8')
@@ -196,7 +249,16 @@ def main():
     script_dir = os.path.dirname(os.path.abspath(__file__))
     data_dir = os.path.join(script_dir, "data")
     
-    # 1. Pick a random classic file
+    gemini_key = load_gemini_api_key()
+    
+    # Attempt selection and generation up to 5 times for robustness
+    final_title = ""
+    final_chapter_title = ""
+    final_original_text = ""
+    final_translation = ""
+    final_explanation = ""
+    final_pre_notes = []
+    
     selected_file = random.choice(CLASSICS_FILES)
     json_path = os.path.join(data_dir, selected_file)
     print(f"Selected classic file: {selected_file}")
@@ -213,74 +275,75 @@ def main():
     if not chapters:
         print("Error: No chapters found.", file=sys.stderr)
         sys.exit(1)
+
+    max_attempts = 5
+    for attempt in range(max_attempts):
+        chapter = random.choice(chapters)
+        chapter_title = chapter.get("title", "正文")
+        paragraphs = chapter.get("paragraphs", [])
+        if not paragraphs:
+            continue
+            
+        initial_idx = random.randrange(len(paragraphs))
+        original_text, pre_translation, pre_notes = extract_paragraph_with_context(chapter, initial_idx)
         
-    # 2. Pick a random chapter and paragraph
-    chapter = random.choice(chapters)
-    chapter_title = chapter.get("title", "正文")
-    paragraphs = chapter.get("paragraphs", [])
-    if not paragraphs:
-        print("Error: No paragraphs found.", file=sys.stderr)
+        if not original_text or len(original_text.strip()) < 5:
+            continue
+            
+        print(f"[Attempt {attempt+1}/{max_attempts}] Picked: {title} - {chapter_title}")
+        print(f"Original Text snippet: {original_text[:30]}...")
+        
+        translation = pre_translation
+        explanation = ""
+        
+        if gemini_key:
+            print("Calling Gemini API for master-level translation and reflection...")
+            masters = BOOK_MASTERS.get(selected_file, "钱穆、南怀瑾等诸子百家解读大师")
+            system_instruction = (
+                f"你是一位精通儒释道经典、融汇贯通传统文化的国学大师（在解读本书时，你的风格与见解深度融合了{masters}的学术与修身精髓）。\n"
+                "针对给出的国学经典段落（及可能附带的现有译文和注释），请提供最符合权威学术释义的现代白话译文，"
+                "并结合国学大师级别的深厚智慧，为现代读者撰写一段立意深远、直击人心、用于修身省己的人生启迪与生活修行指南。\n"
+                "要求：内容必须深刻、有启发性，避免平庸空洞的鸡汤词句。请输出符合以下JSON Schema的JSON对象：\n"
+                "{\n"
+                '  "translation": "现代白话译文",\n'
+                '  "explanation": "国学大师级的人生启迪与修身指南"\n'
+                "}\n"
+                "请直接输出该JSON对象，不要带任何 markdown 的包围代码块标识符（如 ```json）。"
+            )
+            
+            prompt = f"书名：《{title}》\n章节：{chapter_title}\n原文：\n{original_text}\n"
+            if pre_translation:
+                prompt += f"参考白话译文：\n{pre_translation}\n"
+            if pre_notes:
+                prompt += "参考注释：\n" + "\n".join(pre_notes) + "\n"
+                
+            response_text = call_gemini_api(prompt, system_instruction, gemini_key)
+            result_json = extract_json_from_response(response_text)
+            
+            if result_json:
+                translation = result_json.get("translation", translation)
+                explanation = result_json.get("explanation", "")
+                
+        # Validation: If API key is provided, we MUST have a valid explanation/translation
+        if gemini_key and (not translation or not explanation):
+            print(f"Attempt {attempt+1} failed to produce complete AI explanation/translation. Retrying with another paragraph...", file=sys.stderr)
+            continue
+            
+        # Success!
+        final_title = title
+        final_chapter_title = chapter_title
+        final_original_text = original_text
+        final_translation = translation
+        final_explanation = explanation
+        final_pre_notes = pre_notes
+        break
+
+    # If all attempts failed when gemini_key is set, abort push rather than sending incomplete card
+    if gemini_key and (not final_translation or not final_explanation):
+        print("CRITICAL ERROR: Failed to generate master-level AI translation/explanation after multiple attempts. Aborting push to prevent sending incomplete content.", file=sys.stderr)
         sys.exit(1)
         
-    p = random.choice(paragraphs)
-    
-    # Parse paragraph format
-    pre_translation = ""
-    pre_notes = []
-    
-    if isinstance(p, dict):
-        original_text = p.get("original", "")
-        pre_translation = p.get("translation", "")
-        notes_raw = p.get("notes", [])
-        if isinstance(notes_raw, list):
-            pre_notes = notes_raw
-        elif isinstance(notes_raw, str):
-            pre_notes = [notes_raw]
-    else:
-        original_text = str(p)
-        
-    original_text = original_text.strip()
-    if not original_text:
-        print("Error: Empty paragraph.", file=sys.stderr)
-        sys.exit(1)
-        
-    print(f"Classic: {title} - {chapter_title}")
-    print(f"Original Text: {original_text[:30]}...")
-    
-    # 3. Get master-level translation & reflection
-    gemini_key = load_gemini_api_key()
-    translation = pre_translation
-    explanation = ""
-    
-    if gemini_key:
-        print("Calling Gemini API for master-level translation and reflection...")
-        masters = BOOK_MASTERS.get(selected_file, "钱穆、南怀瑾等诸子百家解读大师")
-        system_instruction = (
-            f"你是一位精通儒释道经典、融汇贯通传统文化的国学大师（在解读本书时，你的风格与见解深度融合了{masters}的学术与修身精髓）。\n"
-            "针对给出的国学经典段落（及可能附带的现有译文和注释），请提供最符合权威学术释义的现代白话译文，"
-            "并结合国学大师级别的深厚智慧，为现代读者撰写一段立意深远、直击人心、用于修身省己的人生启迪与生活修行指南。\n"
-            "要求：内容必须深刻、有启发性，避免平庸空洞的鸡汤词句。请输出符合以下JSON Schema的JSON对象：\n"
-            "{\n"
-            '  "translation": "现代白话译文",\n'
-            '  "explanation": "国学大师级的人生启迪与修身指南"\n'
-            "}\n"
-            "请直接输出该JSON对象，不要带任何 markdown 的包围代码块标识符（如 ```json）。"
-        )
-        
-        prompt = f"书名：《{title}》\n章节：{chapter_title}\n原文：\n{original_text}\n"
-        if pre_translation:
-            prompt += f"参考白话译文：\n{pre_translation}\n"
-        if pre_notes:
-            prompt += "参考注释：\n" + "\n".join(pre_notes) + "\n"
-            
-        response_text = call_gemini_api(prompt, system_instruction, gemini_key)
-        result_json = extract_json_from_response(response_text)
-        
-        if result_json:
-            translation = result_json.get("translation", translation)
-            explanation = result_json.get("explanation", "")
-            
-    # 4. Formulate date and lunar calendar (UTC+8)
+    # Formulate date and lunar calendar (UTC+8)
     date_str = ""
     try:
         from datetime import datetime, timezone, timedelta
@@ -302,24 +365,24 @@ def main():
         except Exception:
             pass
 
-    # 5. Formulate markdown text for Feishu
+    # Formulate markdown text for Feishu
     markdown_content = date_str
-    markdown_content += f"**【经典出处】**\n《{title}》 · {chapter_title}\n\n"
-    markdown_content += f"**【经典原文】**\n> {original_text}\n\n"
+    markdown_content += f"**【经典出处】**\n《{final_title}》 · {final_chapter_title}\n\n"
+    markdown_content += f"**【经典原文】**\n> {final_original_text}\n\n"
     
-    if translation:
-        markdown_content += f"**【白话译文】**\n{translation}\n\n"
+    if final_translation:
+        markdown_content += f"**【白话译文】**\n{final_translation}\n\n"
         
-    if explanation:
-        markdown_content += f"**【大师启迪】**\n{explanation}\n\n"
+    if final_explanation:
+        markdown_content += f"**【大师启迪】**\n{final_explanation}\n\n"
     else:
-        # Fallback if no AI key or API failure
-        if pre_notes:
-            markdown_content += "**【字词注解】**\n" + "\n".join(f"- {note}" for note in pre_notes) + "\n\n"
+        # Fallback if no AI key
+        if final_pre_notes:
+            markdown_content += "**【字词注解】**\n" + "\n".join(f"- {note}" for note in final_pre_notes) + "\n\n"
         if not gemini_key:
             markdown_content += "*(提示：系统未检测到 GEMINI_API_KEY。配置密钥后，云端可自动生成大师级的译文和修身启迪。)*\n"
             
-    # 6. Send message
+    # Send message
     webhook_url = load_feishu_webhook()
     card_title = "🪷 每日国学经典"
     
