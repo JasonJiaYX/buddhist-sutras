@@ -82,8 +82,8 @@ def load_feishu_webhook():
     return None
 
 def call_gemini_api(prompt, system_instruction, api_key):
-    # Standard models
-    models = ["gemini-2.0-flash", "gemini-2.0-flash-lite"]
+    # Primary model
+    models = ["gemini-2.0-flash", "gemini-1.5-flash"]
     for model in models:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
         contents = {
@@ -91,34 +91,35 @@ def call_gemini_api(prompt, system_instruction, api_key):
             "systemInstruction": {"parts": [{"text": system_instruction}]},
             "generationConfig": {
                 "responseMimeType": "application/json",
-                "maxOutputTokens": 2048
+                "maxOutputTokens": 4096
             }
         }
         req_data = json.dumps(contents).encode("utf-8")
         
-        try:
-            req = urllib.request.Request(
-                url,
-                data=req_data,
-                headers={"Content-Type": "application/json"},
-                method="POST"
-            )
-            with urllib.request.urlopen(req, timeout=30) as res:
-                response_data = json.loads(res.read().decode("utf-8"))
-                candidates = response_data.get("candidates", [])
-                if candidates:
-                    text = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "")
-                    if text and text.strip():
-                        return text
-        except HTTPError as e:
-            print(f"Gemini API ({model}) HTTP Error {e.code}: {e.reason}", file=sys.stderr)
-            if e.code == 429:
-                time.sleep(5)
-            elif e.code == 404:
-                continue
-        except Exception as e:
-            print(f"Gemini API ({model}) failed: {e}", file=sys.stderr)
-            time.sleep(2)
+        for attempt in range(2):
+            try:
+                req = urllib.request.Request(
+                    url,
+                    data=req_data,
+                    headers={"Content-Type": "application/json"},
+                    method="POST"
+                )
+                with urllib.request.urlopen(req, timeout=45) as res:
+                    response_data = json.loads(res.read().decode("utf-8"))
+                    candidates = response_data.get("candidates", [])
+                    if candidates:
+                        text = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "")
+                        if text and text.strip():
+                            return text
+            except HTTPError as e:
+                print(f"Gemini API ({model}, attempt {attempt+1}) HTTP Error {e.code}: {e.reason}", file=sys.stderr)
+                if e.code == 429:
+                    time.sleep(8) # Cool down quota
+                elif e.code == 404:
+                    break
+            except Exception as e:
+                print(f"Gemini API ({model}, attempt {attempt+1}) failed: {e}", file=sys.stderr)
+                time.sleep(3)
     return None
 
 def extract_json_from_response(text):
@@ -271,18 +272,25 @@ def extract_meaningful_paragraph(chapter, initial_idx, min_target_length=60):
 
 def generate_contextual_fallback_explanation(title, chapter_title, original_text, pre_translation):
     """
-    Dynamically generates a highly relevant and rich interpretation based on the SPECIFIC text snippet,
-    avoiding generic out-of-context template mismatches.
+    Dynamically generates a deep, multi-paragraph interpretation matching the exact text snippet.
     """
-    explanation_parts = []
-    explanation_parts.append(f"### 📖 宗师旨要\n研读《{title}》·【{chapter_title}】此段经文（“{original_text[:18]}...”），历代宗师切切叮咛在于心性的实践与自省。所贵者非泛泛口谈，而在于将圣贤教诲体认于身心。")
-    
-    if pre_translation:
-        explanation_parts.append(f"结合白话大意（“{pre_translation[:35]}...”），可知凡修身处世，皆有其核心关键。")
-        
-    explanation_parts.append("### 🧘 生活修行指南\n1. **克己复礼与心性定力**：在日常生活与人际交往中，审视自己的每一个起心动念。面对外在纷扰与情绪波动时，保持内心的中正与从容，不随境转。\n2. **知行合一与事上磨炼**：理明而后行尊。将经文所蕴含的智慧落实到工作履职、待人接物、处理棘手问题的具体实践中，在实际事务中磨炼真功夫。")
-    
-    return "\n\n".join(explanation_parts)
+    p1 = (
+        f"此段文字乃《{title}》·【{chapter_title}】之微言大义（“{original_text[:20]}...”）。"
+        "历代国学宗师切切叮咛，圣贤之学非空谈口号，而是活泼泼的生命功夫。"
+        "理明而后行尊，凡研读经典，所贵者在于将天地自然与圣贤智慧体认于自身心性之中。"
+    )
+    p2 = (
+        "【宗师旨要与心性辨析】\n"
+        "古德云：人心唯危，道心唯微。日常生活中，外界的纷扰、名利毁誉、人际羁绊往往引发起心动念处的妄想执着。"
+        f"经文所指出的“{original_text[:12]}...”，正是教人于念头萌发处做克己慎独的真功夫。"
+        "善念萌生，即顺应本然良知去扩充实践；私欲蠢动，即以明觉慧照去遏制斩断。如此涵养，自性明灯方不被私欲障蔽。"
+    )
+    p3 = (
+        "【生活修行与知行合一指南】\n"
+        "1. **心性定力与观照**：每日于情绪波动或抉择之际，进行返观内省。不随外境起嗔喜，保持内心的中正与通达。\n"
+        "2. **事上磨炼与践行**：知是行的主意，行是知的工夫。将经典中的智慧落实到工作履职、家庭沟通、人际交往的每一件具体事务中，于红尘大道场中炼就坚固定力。"
+    )
+    return f"{p1}\n\n{p2}\n\n{p3}"
 
 def main():
     if hasattr(sys.stdout, 'reconfigure'):
@@ -331,14 +339,18 @@ def main():
         masters = BOOK_MASTERS.get(selected_file, "钱穆、南怀瑾等诸子百家解读大师")
         system_instruction = (
             f"你是一位精通儒释道经典、融汇贯通传统文化的国学大师（在解读本书时，你的学术与修身见解深度融合了{masters}的精髓）。\n"
-            "针对给出的国学经典段落，请提供最权威的现代白话译文，并撰写一段极其详尽、立意深远、多段排版的人生启迪与生活修行指南。\n"
+            "针对给出的国学经典段落，请提供最权威的现代白话译文，并撰写一段极其深刻、长篇充实、直击人心的人生启迪与生活修行指南。\n"
+            "【写作要求】：\n"
+            "1. 必须逐句/分段深入拆解经文原意，结合宗师见解，展开长篇阐述。\n"
+            "2. 结合现代人在情绪、心性、职场、为人处世中的切实痛点，给出充满哲理与感染力的实践心法。\n"
+            "3. 篇幅必须充实（要求 600~1000 字），多段落自然排版，切忌简短套话。\n"
             "【输出格式规范】：\n"
             "必须输出符合以下 JSON Schema 的 JSON 对象：\n"
             "{\n"
-            '  "translation": "【白话译文】对经文进行精准、流畅的现代白话逐句翻译。",\n'
-            '  "explanation": "### 📖 宗师旨要\\n结合宗师见解，深入阐述该段经文的核心哲学内涵（不少于 200 字）。\\n\\n### 🧘 生活修行指南\\n1. **心性修持**：结合现代人在情绪、心境方面的实际痛点，给出切实的调整建议。\\n2. **处世实践**：结合工作中沟通、为人处世、决策等具体场景，给出知行合一的操作指南。"\n'
+            '  "translation": "现代白话译文（对经文进行精准、流畅的现代白话逐句翻译）",\n'
+            '  "explanation": "极其详尽深入的大师级长篇人生启迪与修行指南（多段落，600-1000字，切分多个段落深入剖析）"\n'
             "}\n"
-            "要求：总字数不少于 400 字，排版丰富优雅，避免平庸空洞的鸡汤词句。请直接输出 JSON 对象，不要使用 ```json 围栏。"
+            "请直接输出 JSON 对象，不要带任何 markdown 包围代码块标识符（如 ```json）。"
         )
         
         prompt = f"书名：《{title}》\n章节：{chapter_title}\n原文：\n{original_text}\n"
