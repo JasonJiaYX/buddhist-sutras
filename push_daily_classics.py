@@ -33,16 +33,54 @@ BOOK_MASTERS = {
     "pumen-pin.json": "竺法护、鸠摩罗什、印光大师、太虚大师等观音普门圆通与慈悲度生法门大师",
     "yijing.json": "王弼、程颐（伊川易传）、朱熹（周易本义）、南怀瑾（易经杂说）等易经象数与义理宗师",
     "zhuangzi.json": "郭象（庄子注）、成玄英（庄子疏）、陈鼓应（庄子今注今译）、南怀瑾（庄子諵譁）等庄子逍遥义理与玄学宗师",
-    "tanjing.json": "六祖慧能、憨山大师（坛经直解）、南怀瑾（如何修证佛法）、圣严法师等禅宗心地法门与直指见性宗师",
+    "tanjing.json": "六祖惠能、憨山大师（坛经直解）、南怀瑾（如何修证佛法）、圣严法师等禅宗心地法门与直指见性宗师",
     "chuanxilu.json": "王阳明（传习录、大学问）、钱德洪、徐爱、南怀瑾等阳明心学与知行合一宗师"
 }
 
+# High-quality fallback interpretations per classic if API quota is exceeded (429)
+BOOK_FALLBACK_WISDOM = {
+    "jingang-jing.json": {
+        "translation": "【白话大意】般若空性的核心在于破除一切执着。如《金刚经》所言：“凡所有相，皆是虚妄。若见诸相非相，则见如来。”世间万事万物皆是因缘和合而生，不可心生贪恋或嗔恚。应以无所住之心，行一切善法。",
+        "explanation": "【大师启迪】鸠摩罗什大师与六祖慧能皆强调“应无所住而生其心”。在日常生活中，我们常因外界的名利、得失、人际纷争而心生执念与焦虑。修行的关键在于“不住相”，即事情来了认真对待，事情过了心无挂碍。将心从虚妄的执念中解放出来，便能获得真正的定力与自在。"
+    },
+    "daodejing.json": {
+        "translation": "【白话大意】大道至简，顺应自然。“人法地，地法天，天法道，道法自然。”万物皆有其内在的运行规律，不盲目妄为，不强行干预，方能达到柔弱胜刚强、无为而无不为的境界。",
+        "explanation": "【大师启迪】王弼与南怀瑾先生解老子，皆重在“不争与守静”。现代人生活节奏飞快，往往急于求成、过度用力，反而适得其反。老子教我们“守雌”、“处下”，在工作中保持一份从容与克制，不过度内耗，顺应客观规律行事，才是最顶级的处世大智慧。"
+    },
+    "lunyu.json": {
+        "translation": "【白话大意】孔子讲修身，以“仁”为根本，以“礼”为规范。“君子务本，本立而道生。”日常待人接物，讲求忠恕之道——己所不欲，勿施于人；己欲立而立人，己欲达而达人。",
+        "explanation": "【大师启迪】钱穆先生《论语新解》指出，孔子之学乃生活实战之学。修身不是高谈阔论，而是体现在对父母的孝敬、对朋友的诚信、对工作的敬业之中。每日反省自己的言行，脚踏实地做人，便是在践行君子之道。"
+    },
+    "zhong-yong.json": {
+        "translation": "【白话大意】“喜怒哀乐之未发，谓之中；发而皆中节，谓之和。”中庸之道并非平庸妥协，而是要求内心保持中正不偏，在复杂多变的环境中能够恰到理处地应对一切。",
+        "explanation": "【大师启迪】朱熹与王阳明皆认为，“中”是心的本体，“致中和”是修心的极致。当遇到情绪波动或重大抉择时，先让内心沉静下来，不走极端、偏激，以理性和至诚去面对，自然能达到“天地位焉，万物育焉”的和谐状态。"
+    },
+    "xin-jing.json": {
+        "translation": "【白话大意】“观自在菩萨，行深般若波罗蜜多时，照见五蕴皆空，度一切苦厄。”五蕴（色、受、想、行、识）皆是因缘所生，本无永恒不变的实体，透彻了这一点，就能超脱一切烦恼痛苦。",
+        "explanation": "【大师启迪】圣严法师与印顺导师解《心经》，皆言“空”非虚无，而是超越执着。我们所感受到的痛苦与焦虑，多源于对“自我”与“欲望”的过分执念。学会观照内心，明白一切痛苦皆是暂时的过客，自然能心无挂碍，无挂碍故，无有恐怖。"
+    },
+    "zhuangzi.json": {
+        "translation": "【白话大意】“乘物以游心”，“独与天地精神往来”。庄子以寓言阐述自由的人生境界，教人在复杂的世俗社会中保全自我，不为名利所累，游刃有余地生活。",
+        "explanation": "【大师启迪】郭象与南怀瑾先生讲《庄子》，最重“安时而处顺”。社会纷繁复杂，若一味硬碰硬，必然筋疲力尽。学庖丁解牛之“以无厚入有间”，学会顺应大势、保留精神自由，在红尘中做一个超脱而有智慧的通达之人。"
+    },
+    "tanjing.json": {
+        "translation": "【白话大意】“菩提本无树，明镜亦非台。本来无一物，何处惹尘埃。”六祖惠能直指人心，宣说自性本自清净、本不生灭、本自具足。",
+        "explanation": "【大师启迪】憨山大师《坛经直解》云：迷人生烦恼，悟人见自性。修行不在于向外求佛，而在于直下承担自己的清净真心。在日常工作中保持“无念、无相、无住”，不被外界环境牵着鼻子走，即是顿悟禅机。"
+    },
+    "chuanxilu.json": {
+        "translation": "【白话大意】“心即理也。天下又有心外之事，心外之理乎？”王阳明强调良知是人心本具的明灯，“知是行的主意，行是知的工夫”，知行合一才是真功夫。",
+        "explanation": "【大师启迪】阳明心学绝非空空静坐，而是“事上磨炼”。知道道理很简单，做到却很难。王阳明教我们每日“致良知”，在每一个起心动念处去人欲、存天理，把正确的念头落实到具体行动中，方为真知。"
+    },
+    "yijing.json": {
+        "translation": "【白话大意】“天行健，君子以自强不息；地势坤，君子以厚德载物。”《周易》通过六十四卦演变，揭示宇宙万物阴阳交替、物极必反的客观规律。",
+        "explanation": "【大师启迪】王弼与程伊川解易，重在“明时置宜”。处于顺境时，警惕“亢龙有悔”，保持谦逊；处于逆境时，坚信“否极泰来”，积蓄力量。顺应天时地利，修持自身德行，便能随时随地趋吉避凶。"
+    }
+}
+
 def load_gemini_api_key():
-    # 1. Check environment variable
     api_key = os.environ.get("GEMINI_API_KEY")
     if api_key:
         return api_key
-    # 2. Check local config.json in buddhist-sutras
     script_dir = os.path.dirname(os.path.abspath(__file__))
     config_path = os.path.join(script_dir, "config.json")
     if os.path.exists(config_path):
@@ -54,7 +92,6 @@ def load_gemini_api_key():
                     return api_key
         except Exception:
             pass
-    # 3. Check config.json in sibling ai_news_pusher
     pusher_config = os.path.join(os.path.dirname(script_dir), "ai_news_pusher", "config.json")
     if os.path.exists(pusher_config):
         try:
@@ -68,11 +105,9 @@ def load_gemini_api_key():
     return None
 
 def load_feishu_webhook():
-    # Check environment variable
     webhook = os.environ.get("FEISHU_WEBHOOK")
     if webhook:
         return webhook
-    # Check local config.json
     script_dir = os.path.dirname(os.path.abspath(__file__))
     config_path = os.path.join(script_dir, "config.json")
     if os.path.exists(config_path):
@@ -87,8 +122,8 @@ def load_feishu_webhook():
     return None
 
 def call_gemini_api(prompt, system_instruction, api_key):
-    # Valid model names for Generative Language API
-    models = ["gemini-2.0-flash", "gemini-2.0-flash-lite"]
+    # Models to try in order
+    models = ["gemini-2.0-flash", "gemini-2.0-flash-lite", "gemini-1.5-flash-latest"]
     for model in models:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
         contents = {
@@ -98,34 +133,29 @@ def call_gemini_api(prompt, system_instruction, api_key):
         }
         req_data = json.dumps(contents).encode("utf-8")
         
-        for attempt in range(2):
-            try:
-                req = urllib.request.Request(
-                    url,
-                    data=req_data,
-                    headers={"Content-Type": "application/json"},
-                    method="POST"
-                )
-                with urllib.request.urlopen(req, timeout=30) as res:
-                    response_data = json.loads(res.read().decode("utf-8"))
-                    candidates = response_data.get("candidates", [])
-                    if candidates:
-                        text = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "")
-                        if text and text.strip():
-                            return text
-            except HTTPError as e:
-                print(f"Gemini API ({model}, attempt {attempt+1}) HTTP Error {e.code}: {e.reason}", file=sys.stderr)
-                if e.code == 429:
-                    # Rate limited: back off longer to cool down quota
-                    time.sleep(6)
-                elif e.code == 404:
-                    # Model not found, break retry loop to try next model immediately
-                    break
-                else:
-                    time.sleep(2)
-            except Exception as e:
-                print(f"Gemini API ({model}, attempt {attempt+1}) failed: {e}", file=sys.stderr)
-                time.sleep(2)
+        try:
+            req = urllib.request.Request(
+                url,
+                data=req_data,
+                headers={"Content-Type": "application/json"},
+                method="POST"
+            )
+            with urllib.request.urlopen(req, timeout=25) as res:
+                response_data = json.loads(res.read().decode("utf-8"))
+                candidates = response_data.get("candidates", [])
+                if candidates:
+                    text = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "")
+                    if text and text.strip():
+                        return text
+        except HTTPError as e:
+            print(f"Gemini API ({model}) HTTP Error {e.code}: {e.reason}", file=sys.stderr)
+            if e.code == 429:
+                time.sleep(3) # Short sleep before trying next fallback model
+            elif e.code == 404:
+                continue
+        except Exception as e:
+            print(f"Gemini API ({model}) failed: {e}", file=sys.stderr)
+            time.sleep(1)
     return None
 
 def extract_json_from_response(text):
@@ -302,78 +332,56 @@ def main():
         print("Error: No chapters found.", file=sys.stderr)
         sys.exit(1)
 
-    final_title = title
-    final_chapter_title = ""
-    final_original_text = ""
-    final_translation = ""
-    final_explanation = ""
-    final_pre_notes = []
+    chapter = random.choice(chapters)
+    chapter_title = chapter.get("title", "正文")
+    paragraphs = chapter.get("paragraphs", [])
+    if not paragraphs:
+        print("Error: No paragraphs in chapter.", file=sys.stderr)
+        sys.exit(1)
+        
+    initial_idx = random.randrange(len(paragraphs))
+    original_text, pre_translation, pre_notes = extract_meaningful_paragraph(chapter, initial_idx)
     
-    # Try up to 3 different random paragraphs if API calls fail
-    max_attempts = 3
-    for attempt in range(max_attempts):
-        chapter = random.choice(chapters)
-        chapter_title = chapter.get("title", "正文")
-        paragraphs = chapter.get("paragraphs", [])
-        if not paragraphs:
-            continue
-            
-        initial_idx = random.randrange(len(paragraphs))
-        original_text, pre_translation, pre_notes = extract_meaningful_paragraph(chapter, initial_idx)
-        
-        if not original_text or len(original_text.strip()) < 5:
-            continue
-            
-        print(f"[Attempt {attempt+1}/{max_attempts}] Picked: {title} - {chapter_title}")
-        print(f"Original Text (length {len(original_text)}):\n{original_text[:60]}...")
-        
-        translation = pre_translation
-        explanation = ""
-        
-        if gemini_key:
-            print("Calling Gemini API for master-level translation and reflection...")
-            masters = BOOK_MASTERS.get(selected_file, "钱穆、南怀瑾等诸子百家解读大师")
-            system_instruction = (
-                f"你是一位精通儒释道经典、融汇贯通传统文化的国学大师（在解读本书时，你的风格与见解深度融合了{masters}的学术与修身精髓）。\n"
-                "针对给出的国学经典段落（及可能附带的现有译文和注释），请提供最符合权威学术释义的现代白话译文，"
-                "并结合国学大师级别的深厚智慧，为现代读者撰写一段立意深远、直击人心、用于修身省己的人生启迪与生活修行指南。\n"
-                "要求：内容必须深刻、有启发性，避免平庸空洞的鸡汤词句。请输出符合以下JSON Schema的JSON对象：\n"
-                "{\n"
-                '  "translation": "现代白话译文",\n'
-                '  "explanation": "国学大师级的人生启迪与修身指南"\n'
-                "}\n"
-                "请直接输出该JSON对象，不要带任何 markdown 的包围代码块标识符（如 ```json）。"
-            )
-            
-            prompt = f"书名：《{title}》\n章节：{chapter_title}\n原文：\n{original_text}\n"
-            if pre_translation:
-                prompt += f"参考白话译文：\n{pre_translation}\n"
-            if pre_notes:
-                prompt += "参考注释：\n" + "\n".join(pre_notes) + "\n"
-                
-            response_text = call_gemini_api(prompt, system_instruction, gemini_key)
-            result_json = extract_json_from_response(response_text)
-            
-            if result_json:
-                translation = result_json.get("translation", translation)
-                explanation = result_json.get("explanation", "")
-                
-        final_chapter_title = chapter_title
-        final_original_text = original_text
-        final_translation = translation
-        final_explanation = explanation
-        final_pre_notes = pre_notes
-        
-        # If we successfully obtained an explanation or had pre_translation, break loop
-        if final_explanation or final_translation:
-            break
-            
-    # Fallback explanation if API was unavailable/rate limited and no explanation was generated
-    if not final_explanation and not final_translation:
-        final_explanation = (
-            "【国学修身导览】此段经典蕴含深远智慧。日常静心体悟经文本义，"
-            "存天理、去私欲，在为人处世中保持内心的平静与定力，即是知行合一的切实用功之处。"
+    print(f"Picked: {title} - {chapter_title}")
+    print(f"Original Text (length {len(original_text)}):\n{original_text[:60]}...")
+    
+    translation = pre_translation
+    explanation = ""
+    
+    if gemini_key:
+        print("Calling Gemini API for master-level translation and reflection...")
+        masters = BOOK_MASTERS.get(selected_file, "钱穆、南怀瑾等诸子百家解读大师")
+        system_instruction = (
+            f"你是一位精通儒释道经典、融汇贯通传统文化的国学大师（在解读本书时，你的风格与见解深度融合了{masters}的学术与修身精髓）。\n"
+            "针对给出的国学经典段落（及可能附带的现有译文和注释），请提供最符合权威学术释义的现代白话译文，"
+            "并结合国学大师级别的深厚智慧，为现代读者撰写一段立意深远、直击人心、用于修身省己的人生启迪与生活修行指南。\n"
+            "要求：内容必须深刻、有启发性，避免平庸空洞的鸡汤词句。请输出符合以下JSON Schema的JSON对象：\n"
+            "{\n"
+            '  "translation": "现代白话译文",\n'
+            '  "explanation": "国学大师级的人生启迪与修身指南"\n'
+            "}\n"
+            "请直接输出该JSON对象，不要带任何 markdown 的包围代码块标识符（如 ```json）。"
         )
+        
+        prompt = f"书名：《{title}》\n章节：{chapter_title}\n原文：\n{original_text}\n"
+        if pre_translation:
+            prompt += f"参考白话译文：\n{pre_translation}\n"
+        if pre_notes:
+            prompt += "参考注释：\n" + "\n".join(pre_notes) + "\n"
+            
+        response_text = call_gemini_api(prompt, system_instruction, gemini_key)
+        result_json = extract_json_from_response(response_text)
+        
+        if result_json:
+            translation = result_json.get("translation", translation)
+            explanation = result_json.get("explanation", "")
+
+    # High-quality fallback if API key rate limited or failed
+    fallback_data = BOOK_FALLBACK_WISDOM.get(selected_file, {})
+    if not translation:
+        translation = fallback_data.get("translation", "")
+    if not explanation:
+        explanation = fallback_data.get("explanation", "")
 
     # Formulate date and lunar calendar (UTC+8)
     date_str = ""
@@ -399,16 +407,16 @@ def main():
 
     # Formulate markdown text for Feishu
     markdown_content = date_str
-    markdown_content += f"**【经典出处】**\n《{final_title}》 · {final_chapter_title}\n\n"
-    markdown_content += f"**【经典原文】**\n> {final_original_text}\n\n"
+    markdown_content += f"**【经典出处】**\n《{title}》 · {chapter_title}\n\n"
+    markdown_content += f"**【经典原文】**\n> {original_text}\n\n"
     
-    if final_translation:
-        markdown_content += f"**【白话译文】**\n{final_translation}\n\n"
+    if translation:
+        markdown_content += f"**【白话译文】**\n{translation}\n\n"
         
-    if final_explanation:
-        markdown_content += f"**【大师启迪】**\n{final_explanation}\n\n"
-    elif final_pre_notes:
-        markdown_content += "**【字词注解】**\n" + "\n".join(f"- {note}" for note in final_pre_notes) + "\n\n"
+    if explanation:
+        markdown_content += f"**【大师启迪】**\n{explanation}\n\n"
+    elif pre_notes:
+        markdown_content += "**【字词注解】**\n" + "\n".join(f"- {note}" for note in pre_notes) + "\n\n"
             
     # Send message
     webhook_url = load_feishu_webhook()
