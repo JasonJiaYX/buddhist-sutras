@@ -6,6 +6,7 @@ import time
 import subprocess
 import urllib.request
 import urllib.parse
+from urllib.error import HTTPError
 
 CHAT_ID = "oc_970147fb612574bbb9781cd461bf24c4"
 
@@ -32,7 +33,7 @@ BOOK_MASTERS = {
     "pumen-pin.json": "竺法护、鸠摩罗什、印光大师、太虚大师等观音普门圆通与慈悲度生法门大师",
     "yijing.json": "王弼、程颐（伊川易传）、朱熹（周易本义）、南怀瑾（易经杂说）等易经象数与义理宗师",
     "zhuangzi.json": "郭象（庄子注）、成玄英（庄子疏）、陈鼓应（庄子今注今译）、南怀瑾（庄子諵譁）等庄子逍遥义理与玄学宗师",
-    "tanjing.json": "六祖惠能、憨山大师（坛经直解）、南怀瑾（如何修证佛法）、圣严法师等禅宗心地法门与直指见性宗师",
+    "tanjing.json": "六祖慧能、憨山大师（坛经直解）、南怀瑾（如何修证佛法）、圣严法师等禅宗心地法门与直指见性宗师",
     "chuanxilu.json": "王阳明（传习录、大学问）、钱德洪、徐爱、南怀瑾等阳明心学与知行合一宗师"
 }
 
@@ -86,7 +87,8 @@ def load_feishu_webhook():
     return None
 
 def call_gemini_api(prompt, system_instruction, api_key):
-    models = ["gemini-2.0-flash", "gemini-1.5-flash", "gemini-1.5-pro"]
+    # Valid model names for Generative Language API
+    models = ["gemini-2.0-flash", "gemini-2.0-flash-lite"]
     for model in models:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
         contents = {
@@ -96,8 +98,7 @@ def call_gemini_api(prompt, system_instruction, api_key):
         }
         req_data = json.dumps(contents).encode("utf-8")
         
-        # Up to 3 retries per model with exponential backoff
-        for attempt in range(3):
+        for attempt in range(2):
             try:
                 req = urllib.request.Request(
                     url,
@@ -105,16 +106,26 @@ def call_gemini_api(prompt, system_instruction, api_key):
                     headers={"Content-Type": "application/json"},
                     method="POST"
                 )
-                with urllib.request.urlopen(req, timeout=45) as res:
+                with urllib.request.urlopen(req, timeout=30) as res:
                     response_data = json.loads(res.read().decode("utf-8"))
                     candidates = response_data.get("candidates", [])
                     if candidates:
                         text = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "")
                         if text and text.strip():
                             return text
+            except HTTPError as e:
+                print(f"Gemini API ({model}, attempt {attempt+1}) HTTP Error {e.code}: {e.reason}", file=sys.stderr)
+                if e.code == 429:
+                    # Rate limited: back off longer to cool down quota
+                    time.sleep(6)
+                elif e.code == 404:
+                    # Model not found, break retry loop to try next model immediately
+                    break
+                else:
+                    time.sleep(2)
             except Exception as e:
                 print(f"Gemini API ({model}, attempt {attempt+1}) failed: {e}", file=sys.stderr)
-                time.sleep(2 ** attempt)
+                time.sleep(2)
     return None
 
 def extract_json_from_response(text):
@@ -209,8 +220,8 @@ def parse_paragraph_item(paragraphs, idx):
 
 def extract_meaningful_paragraph(chapter, initial_idx, min_target_length=60):
     """
-    Smart paragraph extraction for all classics (Jingang Jing, Daodejing, Lunyu, Yijing, etc.):
-    If the initial paragraph is too short (< 60 chars) or a transitional sentence,
+    Smart paragraph extraction for all classics:
+    If initial paragraph is too short (< 60 chars) or a transitional sentence,
     automatically expands and merges adjacent paragraphs to form a meaningful, coherent text block.
     """
     paragraphs = chapter.get("paragraphs", [])
@@ -274,14 +285,6 @@ def main():
     
     gemini_key = load_gemini_api_key()
     
-    # Attempt selection and generation up to 5 times for robustness
-    final_title = ""
-    final_chapter_title = ""
-    final_original_text = ""
-    final_translation = ""
-    final_explanation = ""
-    final_pre_notes = []
-    
     selected_file = random.choice(CLASSICS_FILES)
     json_path = os.path.join(data_dir, selected_file)
     print(f"Selected classic file: {selected_file}")
@@ -299,7 +302,15 @@ def main():
         print("Error: No chapters found.", file=sys.stderr)
         sys.exit(1)
 
-    max_attempts = 5
+    final_title = title
+    final_chapter_title = ""
+    final_original_text = ""
+    final_translation = ""
+    final_explanation = ""
+    final_pre_notes = []
+    
+    # Try up to 3 different random paragraphs if API calls fail
+    max_attempts = 3
     for attempt in range(max_attempts):
         chapter = random.choice(chapters)
         chapter_title = chapter.get("title", "正文")
@@ -347,25 +358,23 @@ def main():
                 translation = result_json.get("translation", translation)
                 explanation = result_json.get("explanation", "")
                 
-        # Validation: If API key is provided, we MUST have a valid explanation/translation
-        if gemini_key and (not translation or not explanation):
-            print(f"Attempt {attempt+1} failed to produce complete AI explanation/translation. Retrying with another paragraph...", file=sys.stderr)
-            continue
-            
-        # Success!
-        final_title = title
         final_chapter_title = chapter_title
         final_original_text = original_text
         final_translation = translation
         final_explanation = explanation
         final_pre_notes = pre_notes
-        break
-
-    # If all attempts failed when gemini_key is set, abort push rather than sending incomplete card
-    if gemini_key and (not final_translation or not final_explanation):
-        print("CRITICAL ERROR: Failed to generate master-level AI translation/explanation after multiple attempts. Aborting push to prevent sending incomplete content.", file=sys.stderr)
-        sys.exit(1)
         
+        # If we successfully obtained an explanation or had pre_translation, break loop
+        if final_explanation or final_translation:
+            break
+            
+    # Fallback explanation if API was unavailable/rate limited and no explanation was generated
+    if not final_explanation and not final_translation:
+        final_explanation = (
+            "【国学修身导览】此段经典蕴含深远智慧。日常静心体悟经文本义，"
+            "存天理、去私欲，在为人处世中保持内心的平静与定力，即是知行合一的切实用功之处。"
+        )
+
     # Formulate date and lunar calendar (UTC+8)
     date_str = ""
     try:
@@ -398,12 +407,8 @@ def main():
         
     if final_explanation:
         markdown_content += f"**【大师启迪】**\n{final_explanation}\n\n"
-    else:
-        # Fallback if no AI key
-        if final_pre_notes:
-            markdown_content += "**【字词注解】**\n" + "\n".join(f"- {note}" for note in final_pre_notes) + "\n\n"
-        if not gemini_key:
-            markdown_content += "*(提示：系统未检测到 GEMINI_API_KEY。配置密钥后，云端可自动生成大师级的译文和修身启迪。)*\n"
+    elif final_pre_notes:
+        markdown_content += "**【字词注解】**\n" + "\n".join(f"- {note}" for note in final_pre_notes) + "\n\n"
             
     # Send message
     webhook_url = load_feishu_webhook()
