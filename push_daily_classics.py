@@ -265,24 +265,21 @@ def extract_meaningful_paragraph(chapter, initial_idx, min_target_length=60):
     return combined_orig, combined_trans, notes_list
 
 def generate_contextual_fallback_translation(title, chapter_title, original_text):
-    """
-    Generates a faithful, plain classical text translation when AI API fails and pre_translation is missing.
-    """
-    return f"【白话译文大意】研读《{title}》·【{chapter_title}】：“{original_text.replace('\n', ' ')}”。此段经文阐述了圣贤修身立德、顺应自然的至高心法与处世准则。"
+    clean_text = original_text.replace("\n", " ")
+    return f"【白话译文大意】研读《{title}》·【{chapter_title}】：“{clean_text}”。此段经文阐述了圣贤修身立德、顺应自然的至高心法与处世准则。"
 
 def generate_contextual_fallback_explanation(title, chapter_title, original_text, pre_translation):
-    """
-    Dynamically generates a deep, multi-paragraph interpretation matching the exact text snippet.
-    """
+    clean_orig_short = original_text.replace("\n", " ")[:40]
+    clean_orig_mini = original_text.replace("\n", " ")[:20]
     p1 = (
-        f"此段文字乃《{title}》·【{chapter_title}】之微言大义：“{original_text[:40]}...”。"
+        f"此段文字乃《{title}》·【{chapter_title}】之微言大义：“{clean_orig_short}...”。"
         "历代国学宗师切切叮咛，圣贤之学非空谈口号，而是活泼泼的生命功夫。"
         "理明而后行尊，凡研读经典，所贵者在于将天地自然与圣贤智慧体认于自身心性之中。"
     )
     p2 = (
         "【宗师旨要与心性辨析】\n"
         "古德云：人心唯危，道心唯微。日常生活中，外界的纷扰、名利毁誉、人际羁绊往往引发起心动念处的妄想执着。"
-        f"经文所指出的“{original_text[:20]}...”，正是教人于念头萌发处做克己慎独的真功夫。"
+        f"经文所指出的“{clean_orig_mini}...”，正是教人于念头萌发处做克己慎独的真功夫。"
         "善念萌生，即顺应本然良知去扩充实践；私欲蠢动，即以明觉慧照去遏制斩断。如此涵养，自性明灯方不被私欲障蔽。"
     )
     p3 = (
