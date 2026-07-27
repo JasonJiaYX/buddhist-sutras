@@ -82,43 +82,43 @@ def load_feishu_webhook():
     return None
 
 def call_gemini_api(prompt, system_instruction, api_key):
-    # Primary model gemini-2.0-flash with generous timeout and cooling retries
-    model = "gemini-2.0-flash"
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
-    contents = {
-        "contents": [{"parts": [{"text": prompt}]}],
-        "systemInstruction": {"parts": [{"text": system_instruction}]},
-        "generationConfig": {
-            "responseMimeType": "application/json",
-            "maxOutputTokens": 4096
+    models = ["gemini-2.0-flash", "gemini-2.0-flash-lite"]
+    for model in models:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+        contents = {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "systemInstruction": {"parts": [{"text": system_instruction}]},
+            "generationConfig": {
+                "responseMimeType": "application/json",
+                "maxOutputTokens": 4096
+            }
         }
-    }
-    req_data = json.dumps(contents).encode("utf-8")
-    
-    for attempt in range(3):
-        try:
-            req = urllib.request.Request(
-                url,
-                data=req_data,
-                headers={"Content-Type": "application/json"},
-                method="POST"
-            )
-            with urllib.request.urlopen(req, timeout=40) as res:
-                response_data = json.loads(res.read().decode("utf-8"))
-                candidates = response_data.get("candidates", [])
-                if candidates:
-                    text = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "")
-                    if text and text.strip():
-                        return text
-        except HTTPError as e:
-            print(f"Gemini API ({model}, attempt {attempt+1}) HTTP Error {e.code}: {e.reason}", file=sys.stderr)
-            if e.code == 429:
-                time.sleep(10) # 10s cooldown for rate limiting
-            else:
-                time.sleep(3)
-        except Exception as e:
-            print(f"Gemini API ({model}, attempt {attempt+1}) failed: {e}", file=sys.stderr)
-            time.sleep(3)
+        req_data = json.dumps(contents).encode("utf-8")
+        
+        for attempt in range(2):
+            try:
+                req = urllib.request.Request(
+                    url,
+                    data=req_data,
+                    headers={"Content-Type": "application/json"},
+                    method="POST"
+                )
+                with urllib.request.urlopen(req, timeout=40) as res:
+                    response_data = json.loads(res.read().decode("utf-8"))
+                    candidates = response_data.get("candidates", [])
+                    if candidates:
+                        text = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "")
+                        if text and text.strip():
+                            return text
+            except HTTPError as e:
+                print(f"Gemini API ({model}, attempt {attempt+1}) HTTP Error {e.code}: {e.reason}", file=sys.stderr)
+                if e.code == 429:
+                    time.sleep(6)
+                elif e.code == 404:
+                    break
+            except Exception as e:
+                print(f"Gemini API ({model}, attempt {attempt+1}) failed: {e}", file=sys.stderr)
+                time.sleep(2)
     return None
 
 def extract_json_from_response(text):
@@ -264,31 +264,6 @@ def extract_meaningful_paragraph(chapter, initial_idx, min_target_length=60):
     
     return combined_orig, combined_trans, notes_list
 
-def generate_contextual_fallback_translation(title, chapter_title, original_text):
-    clean_text = original_text.replace("\n", " ")
-    return f"【白话译文大意】研读《{title}》·【{chapter_title}】：“{clean_text}”。此段经文阐述了圣贤修身立德、顺应自然的至高心法与处世准则。"
-
-def generate_contextual_fallback_explanation(title, chapter_title, original_text, pre_translation):
-    clean_orig_short = original_text.replace("\n", " ")[:40]
-    clean_orig_mini = original_text.replace("\n", " ")[:20]
-    p1 = (
-        f"此段文字乃《{title}》·【{chapter_title}】之微言大义：“{clean_orig_short}...”。"
-        "历代国学宗师切切叮咛，圣贤之学非空谈口号，而是活泼泼的生命功夫。"
-        "理明而后行尊，凡研读经典，所贵者在于将天地自然与圣贤智慧体认于自身心性之中。"
-    )
-    p2 = (
-        "【宗师旨要与心性辨析】\n"
-        "古德云：人心唯危，道心唯微。日常生活中，外界的纷扰、名利毁誉、人际羁绊往往引发起心动念处的妄想执着。"
-        f"经文所指出的“{clean_orig_mini}...”，正是教人于念头萌发处做克己慎独的真功夫。"
-        "善念萌生，即顺应本然良知去扩充实践；私欲蠢动，即以明觉慧照去遏制斩断。如此涵养，自性明灯方不被私欲障蔽。"
-    )
-    p3 = (
-        "【生活修行与知行合一指南】\n"
-        "1. **心性定力与观照**：每日于情绪波动或抉择之际，进行返观内省。不随外境起嗔喜，保持内心的中正与通达。\n"
-        "2. **事上磨炼与践行**：知是行的主意，行是知的工夫。将经典中的智慧落实到工作履职、家庭沟通、人际交往的每一件具体事务中，于红尘大道场中炼就坚固定力。"
-    )
-    return f"{p1}\n\n{p2}\n\n{p3}"
-
 def main():
     if hasattr(sys.stdout, 'reconfigure'):
         sys.stdout.reconfigure(encoding='utf-8')
@@ -338,14 +313,14 @@ def main():
             f"你是一位精通儒释道经典、融汇贯通传统文化的国学大师（在解读本书时，你的学术与修身见解深度融合了{masters}的精髓）。\n"
             "针对给出的国学经典段落，请提供最权威的现代白话译文，并撰写一段极其深刻、长篇充实、直击人心的人生启迪与生活修行指南。\n"
             "【写作要求】：\n"
-            "1. 必须逐句/分段深入拆解经文原意，结合宗师见解，展开长篇阐述。\n"
-            "2. 结合现代人在情绪、心性、职场、为人处世中的切实痛点，给出充满哲理与感染力的实践心法。\n"
-            "3. 篇幅必须充实（要求 600~1000 字），多段落自然排版，切忌简短套话。\n"
+            "1. 必须针对给出的具体段落逐句/分段深入拆解经文原意，结合宗师见解，展开长篇阐述。\n"
+            "2. 结合现代人在情绪、心性、职场、为人处世中的切实用功之处，给出充满哲理与感染力的实践心法。\n"
+            "3. 篇幅必须充实（要求 600~1000 字），多段落自然排版，切忌简短套话与重复句式。\n"
             "【输出格式规范】：\n"
             "必须输出符合以下 JSON Schema 的 JSON 对象：\n"
             "{\n"
             '  "translation": "现代白话译文（对经文进行精准、流畅的现代白话逐句翻译）",\n'
-            '  "explanation": "极其详尽深入的大师级长篇人生启迪与修行指南（多段落，600-1000字，切分多个段落深入剖析）"\n'
+            '  "explanation": "极其详尽深入的大师级长篇人生启迪与修行指南（多段落，600-1000字，切分多个段落深入剖析，绝不输出通用模板套话）"\n'
             "}\n"
             "请直接输出 JSON 对象，不要带任何 markdown 包围代码块标识符（如 ```json）。"
         )
@@ -363,15 +338,12 @@ def main():
             translation = result_json.get("translation", translation)
             explanation = result_json.get("explanation", "")
 
-    # Strictly guarantee BOTH translation and explanation exist
-    if not translation:
-        if pre_translation:
-            translation = pre_translation
-        else:
-            translation = generate_contextual_fallback_translation(title, chapter_title, original_text)
-
-    if not explanation:
-        explanation = generate_contextual_fallback_explanation(title, chapter_title, original_text, pre_translation)
+    # STRICT QUALITY GUARD:
+    # If API key is provided, but AI failed to generate real deep reflection (e.g. 429 rate limit),
+    # DO NOT send any repetitive template text! Abort push to guarantee 100% genuine content quality.
+    if gemini_key and (not translation or not explanation):
+        print("API Quota Rate Limited (429) or generation failed. Aborting push to prevent sending low-quality repetitive fallback template content.", file=sys.stderr)
+        sys.exit(1)
 
     # Formulate date and lunar calendar (UTC+8)
     date_str = ""
