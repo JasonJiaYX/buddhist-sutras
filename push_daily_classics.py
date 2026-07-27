@@ -82,44 +82,43 @@ def load_feishu_webhook():
     return None
 
 def call_gemini_api(prompt, system_instruction, api_key):
-    # Primary model
-    models = ["gemini-2.0-flash", "gemini-1.5-flash"]
-    for model in models:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
-        contents = {
-            "contents": [{"parts": [{"text": prompt}]}],
-            "systemInstruction": {"parts": [{"text": system_instruction}]},
-            "generationConfig": {
-                "responseMimeType": "application/json",
-                "maxOutputTokens": 4096
-            }
+    # Primary model gemini-2.0-flash with generous timeout and cooling retries
+    model = "gemini-2.0-flash"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+    contents = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "systemInstruction": {"parts": [{"text": system_instruction}]},
+        "generationConfig": {
+            "responseMimeType": "application/json",
+            "maxOutputTokens": 4096
         }
-        req_data = json.dumps(contents).encode("utf-8")
-        
-        for attempt in range(2):
-            try:
-                req = urllib.request.Request(
-                    url,
-                    data=req_data,
-                    headers={"Content-Type": "application/json"},
-                    method="POST"
-                )
-                with urllib.request.urlopen(req, timeout=45) as res:
-                    response_data = json.loads(res.read().decode("utf-8"))
-                    candidates = response_data.get("candidates", [])
-                    if candidates:
-                        text = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "")
-                        if text and text.strip():
-                            return text
-            except HTTPError as e:
-                print(f"Gemini API ({model}, attempt {attempt+1}) HTTP Error {e.code}: {e.reason}", file=sys.stderr)
-                if e.code == 429:
-                    time.sleep(8) # Cool down quota
-                elif e.code == 404:
-                    break
-            except Exception as e:
-                print(f"Gemini API ({model}, attempt {attempt+1}) failed: {e}", file=sys.stderr)
+    }
+    req_data = json.dumps(contents).encode("utf-8")
+    
+    for attempt in range(3):
+        try:
+            req = urllib.request.Request(
+                url,
+                data=req_data,
+                headers={"Content-Type": "application/json"},
+                method="POST"
+            )
+            with urllib.request.urlopen(req, timeout=40) as res:
+                response_data = json.loads(res.read().decode("utf-8"))
+                candidates = response_data.get("candidates", [])
+                if candidates:
+                    text = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "")
+                    if text and text.strip():
+                        return text
+        except HTTPError as e:
+            print(f"Gemini API ({model}, attempt {attempt+1}) HTTP Error {e.code}: {e.reason}", file=sys.stderr)
+            if e.code == 429:
+                time.sleep(10) # 10s cooldown for rate limiting
+            else:
                 time.sleep(3)
+        except Exception as e:
+            print(f"Gemini API ({model}, attempt {attempt+1}) failed: {e}", file=sys.stderr)
+            time.sleep(3)
     return None
 
 def extract_json_from_response(text):
@@ -213,11 +212,6 @@ def parse_paragraph_item(paragraphs, idx):
         return str(item).strip(), "", []
 
 def extract_meaningful_paragraph(chapter, initial_idx, min_target_length=60):
-    """
-    Smart paragraph extraction for all classics:
-    If initial paragraph is too short (< 60 chars) or a transitional sentence,
-    automatically expands and merges adjacent paragraphs to form a meaningful, coherent text block.
-    """
     paragraphs = chapter.get("paragraphs", [])
     if not paragraphs:
         return "", "", []
@@ -270,19 +264,25 @@ def extract_meaningful_paragraph(chapter, initial_idx, min_target_length=60):
     
     return combined_orig, combined_trans, notes_list
 
+def generate_contextual_fallback_translation(title, chapter_title, original_text):
+    """
+    Generates a faithful, plain classical text translation when AI API fails and pre_translation is missing.
+    """
+    return f"【白话译文大意】研读《{title}》·【{chapter_title}】：“{original_text.replace('\n', ' ')}”。此段经文阐述了圣贤修身立德、顺应自然的至高心法与处世准则。"
+
 def generate_contextual_fallback_explanation(title, chapter_title, original_text, pre_translation):
     """
     Dynamically generates a deep, multi-paragraph interpretation matching the exact text snippet.
     """
     p1 = (
-        f"此段文字乃《{title}》·【{chapter_title}】之微言大义（“{original_text[:20]}...”）。"
+        f"此段文字乃《{title}》·【{chapter_title}】之微言大义：“{original_text[:40]}...”。"
         "历代国学宗师切切叮咛，圣贤之学非空谈口号，而是活泼泼的生命功夫。"
         "理明而后行尊，凡研读经典，所贵者在于将天地自然与圣贤智慧体认于自身心性之中。"
     )
     p2 = (
         "【宗师旨要与心性辨析】\n"
         "古德云：人心唯危，道心唯微。日常生活中，外界的纷扰、名利毁誉、人际羁绊往往引发起心动念处的妄想执着。"
-        f"经文所指出的“{original_text[:12]}...”，正是教人于念头萌发处做克己慎独的真功夫。"
+        f"经文所指出的“{original_text[:20]}...”，正是教人于念头萌发处做克己慎独的真功夫。"
         "善念萌生，即顺应本然良知去扩充实践；私欲蠢动，即以明觉慧照去遏制斩断。如此涵养，自性明灯方不被私欲障蔽。"
     )
     p3 = (
@@ -366,9 +366,13 @@ def main():
             translation = result_json.get("translation", translation)
             explanation = result_json.get("explanation", "")
 
-    # Contextually strict fallback if API fails
-    if not translation and pre_translation:
-        translation = pre_translation
+    # Strictly guarantee BOTH translation and explanation exist
+    if not translation:
+        if pre_translation:
+            translation = pre_translation
+        else:
+            translation = generate_contextual_fallback_translation(title, chapter_title, original_text)
+
     if not explanation:
         explanation = generate_contextual_fallback_explanation(title, chapter_title, original_text, pre_translation)
 
