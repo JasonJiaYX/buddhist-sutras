@@ -38,9 +38,11 @@ BOOK_MASTERS = {
 }
 
 def load_gemini_api_key():
-    api_key = os.environ.get("GEMINI_API_KEY")
-    if api_key:
-        return api_key
+    api_key_str = os.environ.get("GEMINI_API_KEY")
+    if api_key_str:
+        keys = [k.strip() for k in api_key_str.split(",") if k.strip()]
+        if keys:
+            return random.choice(keys)
     script_dir = os.path.dirname(os.path.abspath(__file__))
     config_path = os.path.join(script_dir, "config.json")
     if os.path.exists(config_path):
@@ -95,7 +97,7 @@ def call_gemini_api(prompt, system_instruction, api_key):
         }
         req_data = json.dumps(contents).encode("utf-8")
         
-        for attempt in range(2):
+        for attempt in range(3):
             try:
                 req = urllib.request.Request(
                     url,
@@ -103,7 +105,7 @@ def call_gemini_api(prompt, system_instruction, api_key):
                     headers={"Content-Type": "application/json"},
                     method="POST"
                 )
-                with urllib.request.urlopen(req, timeout=40) as res:
+                with urllib.request.urlopen(req, timeout=45) as res:
                     response_data = json.loads(res.read().decode("utf-8"))
                     candidates = response_data.get("candidates", [])
                     if candidates:
@@ -113,7 +115,7 @@ def call_gemini_api(prompt, system_instruction, api_key):
             except HTTPError as e:
                 print(f"Gemini API ({model}, attempt {attempt+1}) HTTP Error {e.code}: {e.reason}", file=sys.stderr)
                 if e.code == 429:
-                    time.sleep(6)
+                    time.sleep(8)
                 elif e.code == 404:
                     break
             except Exception as e:
