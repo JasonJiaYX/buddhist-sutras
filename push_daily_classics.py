@@ -91,7 +91,7 @@ def call_gemini_api(prompt, system_instruction, api_keys):
     shuffled_keys = list(api_keys)
     random.shuffle(shuffled_keys)
     
-    models = ["gemini-2.0-flash", "gemini-1.5-flash", "gemini-2.0-flash-lite", "gemini-1.5-pro"]
+    models = ["gemini-2.0-flash", "gemini-2.0-flash-lite"]
     
     for api_key in shuffled_keys:
         key_short = api_key[:6] + "..." if len(api_key) > 6 else api_key
