@@ -37,12 +37,12 @@ BOOK_MASTERS = {
     "chuanxilu.json": "王阳明（传习录、大学问）、钱德洪、徐爱、南怀瑾等阳明心学与知行合一宗师"
 }
 
-def load_gemini_api_key():
+def load_gemini_api_keys():
     api_key_str = os.environ.get("GEMINI_API_KEY")
     if api_key_str:
         keys = [k.strip() for k in api_key_str.split(",") if k.strip()]
         if keys:
-            return random.choice(keys)
+            return keys
     script_dir = os.path.dirname(os.path.abspath(__file__))
     config_path = os.path.join(script_dir, "config.json")
     if os.path.exists(config_path):
@@ -51,7 +51,7 @@ def load_gemini_api_key():
                 config = json.load(f)
                 api_key = config.get("GEMINI_API_KEY")
                 if api_key:
-                    return api_key
+                    return [api_key]
         except Exception:
             pass
     pusher_config = os.path.join(os.path.dirname(script_dir), "ai_news_pusher", "config.json")
@@ -61,10 +61,10 @@ def load_gemini_api_key():
                 config = json.load(f)
                 api_key = config.get("GEMINI_API_KEY")
                 if api_key:
-                    return api_key
+                    return [api_key]
         except Exception:
             pass
-    return None
+    return []
 
 def load_feishu_webhook():
     webhook = os.environ.get("FEISHU_WEBHOOK")
@@ -83,44 +83,56 @@ def load_feishu_webhook():
             pass
     return None
 
-def call_gemini_api(prompt, system_instruction, api_key):
+def call_gemini_api(prompt, system_instruction, api_keys):
+    if not api_keys:
+        return None
+    
+    # Shuffle keys to load balance
+    shuffled_keys = list(api_keys)
+    random.shuffle(shuffled_keys)
+    
     models = ["gemini-2.0-flash", "gemini-2.0-flash-lite"]
-    for model in models:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
-        contents = {
-            "contents": [{"parts": [{"text": prompt}]}],
-            "systemInstruction": {"parts": [{"text": system_instruction}]},
-            "generationConfig": {
-                "responseMimeType": "application/json",
-                "maxOutputTokens": 4096
+    
+    for api_key in shuffled_keys:
+        key_short = api_key[:6] + "..." if len(api_key) > 6 else api_key
+        for model in models:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+            contents = {
+                "contents": [{"parts": [{"text": prompt}]}],
+                "systemInstruction": {"parts": [{"text": system_instruction}]},
+                "generationConfig": {
+                    "responseMimeType": "application/json",
+                    "maxOutputTokens": 4096
+                }
             }
-        }
-        req_data = json.dumps(contents).encode("utf-8")
-        
-        for attempt in range(3):
-            try:
-                req = urllib.request.Request(
-                    url,
-                    data=req_data,
-                    headers={"Content-Type": "application/json"},
-                    method="POST"
-                )
-                with urllib.request.urlopen(req, timeout=45) as res:
-                    response_data = json.loads(res.read().decode("utf-8"))
-                    candidates = response_data.get("candidates", [])
-                    if candidates:
-                        text = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "")
-                        if text and text.strip():
-                            return text
-            except HTTPError as e:
-                print(f"Gemini API ({model}, attempt {attempt+1}) HTTP Error {e.code}: {e.reason}", file=sys.stderr)
-                if e.code == 429:
-                    time.sleep(8)
-                elif e.code == 404:
-                    break
-            except Exception as e:
-                print(f"Gemini API ({model}, attempt {attempt+1}) failed: {e}", file=sys.stderr)
-                time.sleep(2)
+            req_data = json.dumps(contents).encode("utf-8")
+            
+            for attempt in range(2):
+                try:
+                    req = urllib.request.Request(
+                        url,
+                        data=req_data,
+                        headers={"Content-Type": "application/json"},
+                        method="POST"
+                    )
+                    with urllib.request.urlopen(req, timeout=45) as res:
+                        response_data = json.loads(res.read().decode("utf-8"))
+                        candidates = response_data.get("candidates", [])
+                        if candidates:
+                            text = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "")
+                            if text and text.strip():
+                                print(f"Successfully generated reflection using model {model} (key: {key_short})")
+                                return text
+                except HTTPError as e:
+                    print(f"Gemini API (key: {key_short}, {model}, attempt {attempt+1}) HTTP Error {e.code}: {e.reason}", file=sys.stderr)
+                    if e.code == 429:
+                        time.sleep(3)
+                        break  # Try next model or next key on 429
+                    elif e.code == 404:
+                        break
+                except Exception as e:
+                    print(f"Gemini API (key: {key_short}, {model}, attempt {attempt+1}) failed: {e}", file=sys.stderr)
+                    time.sleep(2)
     return None
 
 def extract_json_from_response(text):
@@ -273,7 +285,7 @@ def main():
     script_dir = os.path.dirname(os.path.abspath(__file__))
     data_dir = os.path.join(script_dir, "data")
     
-    gemini_key = load_gemini_api_key()
+    gemini_keys = load_gemini_api_keys()
     
     selected_file = random.choice(CLASSICS_FILES)
     json_path = os.path.join(data_dir, selected_file)
@@ -308,8 +320,8 @@ def main():
     translation = pre_translation
     explanation = ""
     
-    if gemini_key:
-        print("Calling Gemini API for deep master-level translation and reflection...")
+    if gemini_keys:
+        print(f"Calling Gemini API across {len(gemini_keys)} keys for deep master-level translation and reflection...")
         masters = BOOK_MASTERS.get(selected_file, "钱穆、南怀瑾等诸子百家解读大师")
         system_instruction = (
             f"你是一位精通儒释道经典、融汇贯通传统文化的国学大师（在解读本书时，你的学术与修身见解深度融合了{masters}的精髓）。\n"
@@ -333,7 +345,7 @@ def main():
         if pre_notes:
             prompt += "参考注释：\n" + "\n".join(pre_notes) + "\n"
             
-        response_text = call_gemini_api(prompt, system_instruction, gemini_key)
+        response_text = call_gemini_api(prompt, system_instruction, gemini_keys)
         result_json = extract_json_from_response(response_text)
         
         if result_json:
@@ -341,10 +353,10 @@ def main():
             explanation = result_json.get("explanation", "")
 
     # STRICT QUALITY GUARD:
-    # If API key is provided, but AI failed to generate real deep reflection (e.g. 429 rate limit),
+    # If API keys are provided, but AI failed to generate real deep reflection (e.g. 429 rate limit across all keys),
     # DO NOT send any repetitive template text! Abort push to guarantee 100% genuine content quality.
-    if gemini_key and (not translation or not explanation):
-        print("API Quota Rate Limited (429) or generation failed. Aborting push to prevent sending low-quality repetitive fallback template content.", file=sys.stderr)
+    if gemini_keys and (not translation or not explanation):
+        print("API Quota Rate Limited (429) or generation failed across all keys. Aborting push to prevent sending low-quality repetitive fallback template content.", file=sys.stderr)
         sys.exit(1)
 
     # Formulate date and lunar calendar (UTC+8)
