@@ -1,14 +1,16 @@
+import argparse
 import json
 import os
 import random
 import sys
 import time
-import subprocess
 import urllib.request
-import urllib.parse
 from urllib.error import HTTPError
 
-CHAT_ID = "oc_970147fb612574bbb9781cd461bf24c4"
+MODEL_CANDIDATES = ["gemini-3.6-flash", "gemini-3.5-flash-lite"]
+MIN_TRANSLATION_LENGTH = 10
+MIN_EXPLANATION_LENGTH = 600
+MAX_EXPLANATION_LENGTH = 1200
 
 # Available classics JSON files in data/
 CLASSICS_FILES = [
@@ -19,7 +21,7 @@ CLASSICS_FILES = [
     "chuanxilu.json"
 ]
 
-# Authoritative masters mapping for each book to avoid bias
+# Traditional commentary perspectives used as interpretive context, not quotations.
 BOOK_MASTERS = {
     "daodejing.json": "王弼、河上公、陈鼓应等道家注疏宗师",
     "qingjingjing.json": "葛洪、杜光庭、混然子等历代道教科仪与内丹大师",
@@ -91,17 +93,23 @@ def call_gemini_api(prompt, system_instruction, api_keys):
     shuffled_keys = list(api_keys)
     random.shuffle(shuffled_keys)
     
-    models = ["gemini-2.0-flash", "gemini-2.0-flash-lite"]
-    
-    for api_key in shuffled_keys:
-        key_short = api_key[:6] + "..." if len(api_key) > 6 else api_key
-        for model in models:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+    for key_index, api_key in enumerate(shuffled_keys, start=1):
+        key_label = f"key {key_index}/{len(shuffled_keys)}"
+        for model in MODEL_CANDIDATES:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
             contents = {
                 "contents": [{"parts": [{"text": prompt}]}],
                 "systemInstruction": {"parts": [{"text": system_instruction}]},
                 "generationConfig": {
                     "responseMimeType": "application/json",
+                    "responseSchema": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "translation": {"type": "STRING"},
+                            "explanation": {"type": "STRING"}
+                        },
+                        "required": ["translation", "explanation"]
+                    },
                     "maxOutputTokens": 4096
                 }
             }
@@ -112,7 +120,10 @@ def call_gemini_api(prompt, system_instruction, api_keys):
                     req = urllib.request.Request(
                         url,
                         data=req_data,
-                        headers={"Content-Type": "application/json"},
+                        headers={
+                            "Content-Type": "application/json",
+                            "x-goog-api-key": api_key
+                        },
                         method="POST"
                     )
                     with urllib.request.urlopen(req, timeout=45) as res:
@@ -121,17 +132,24 @@ def call_gemini_api(prompt, system_instruction, api_keys):
                         if candidates:
                             text = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "")
                             if text and text.strip():
-                                print(f"Successfully generated reflection using model {model} (key: {key_short})")
-                                return text
+                                parsed = extract_json_from_response(text)
+                                validated = validate_generated_content(parsed)
+                                if validated:
+                                    print(f"Successfully generated validated reflection using model {model} ({key_label})")
+                                    return validated
+                                print(
+                                    f"Gemini response from {model} failed local quality validation; trying fallback.",
+                                    file=sys.stderr
+                                )
                 except HTTPError as e:
-                    print(f"Gemini API (key: {key_short}, {model}, attempt {attempt+1}) HTTP Error {e.code}: {e.reason}", file=sys.stderr)
+                    print(f"Gemini API ({key_label}, {model}, attempt {attempt+1}) HTTP Error {e.code}: {e.reason}", file=sys.stderr)
                     if e.code == 429:
                         time.sleep(3)
                         break  # Try next model or next key on 429
                     elif e.code == 404:
                         break
                 except Exception as e:
-                    print(f"Gemini API (key: {key_short}, {model}, attempt {attempt+1}) failed: {e}", file=sys.stderr)
+                    print(f"Gemini API ({key_label}, {model}, attempt {attempt+1}) failed: {e}", file=sys.stderr)
                     time.sleep(2)
     return None
 
@@ -150,6 +168,27 @@ def extract_json_from_response(text):
     except Exception as e:
         print(f"Failed to parse JSON from Gemini response: {e}\nRaw response: {text}", file=sys.stderr)
         return None
+
+def validate_generated_content(result):
+    if not isinstance(result, dict):
+        return None
+
+    translation = result.get("translation")
+    explanation = result.get("explanation")
+    if not isinstance(translation, str) or not isinstance(explanation, str):
+        return None
+
+    translation = translation.strip()
+    explanation = explanation.strip()
+    if len(translation) < MIN_TRANSLATION_LENGTH:
+        return None
+    if not MIN_EXPLANATION_LENGTH <= len(explanation) <= MAX_EXPLANATION_LENGTH:
+        return None
+
+    return {
+        "translation": translation,
+        "explanation": explanation
+    }
 
 def send_via_webhook(webhook_url, title, content_markdown):
     headers = {"Content-Type": "application/json"}
@@ -188,30 +227,6 @@ def send_via_webhook(webhook_url, title, content_markdown):
                 return False
     except Exception as e:
         print(f"Error sending Webhook: {e}", file=sys.stderr)
-        return False
-
-def send_via_lark_cli(chat_id, title, content_markdown):
-    js_path = r"C:\Users\JasonJia\AppData\Roaming\npm\node_modules\@larksuite\cli\scripts\run.js"
-    card_markdown = f"# 🪷 {title}\n\n{content_markdown}"
-    try:
-        result = subprocess.run([
-            "node",
-            js_path,
-            "im",
-            "+messages-send",
-            "--chat-id",
-            chat_id,
-            "--markdown",
-            card_markdown
-        ], capture_output=True, text=True)
-        if result.returncode == 0:
-            print("Successfully sent message via Lark CLI.")
-            return True
-        else:
-            print(f"Lark CLI failed: {result.stderr}", file=sys.stderr)
-            return False
-    except Exception as e:
-        print(f"Error running Lark CLI: {e}", file=sys.stderr)
         return False
 
 def parse_paragraph_item(paragraphs, idx):
@@ -278,7 +293,17 @@ def extract_meaningful_paragraph(chapter, initial_idx, min_target_length=60):
     
     return combined_orig, combined_trans, notes_list
 
-def main():
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description="Generate and push a daily Chinese classic card.")
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Generate and print the card without sending it to Feishu."
+    )
+    return parser.parse_args(argv)
+
+def main(argv=None):
+    args = parse_args(argv)
     if hasattr(sys.stdout, 'reconfigure'):
         sys.stdout.reconfigure(encoding='utf-8')
         
@@ -286,6 +311,9 @@ def main():
     data_dir = os.path.join(script_dir, "data")
     
     gemini_keys = load_gemini_api_keys()
+    if not gemini_keys and not args.dry_run:
+        print("GEMINI_API_KEY is required for a real push. Use --dry-run for an offline plumbing check.", file=sys.stderr)
+        sys.exit(1)
     
     selected_file = random.choice(CLASSICS_FILES)
     json_path = os.path.join(data_dir, selected_file)
@@ -324,17 +352,19 @@ def main():
         print(f"Calling Gemini API across {len(gemini_keys)} keys for deep master-level translation and reflection...")
         masters = BOOK_MASTERS.get(selected_file, "钱穆、南怀瑾等诸子百家解读大师")
         system_instruction = (
-            f"你是一位精通儒释道经典、融汇贯通传统文化的国学大师（在解读本书时，你的学术与修身见解深度融合了{masters}的精髓）。\n"
-            "针对给出的国学经典段落，请提供最权威的现代白话译文，并撰写一段极其深刻、长篇充实、直击人心的人生启迪与生活修行指南。\n"
+            f"你是一位严谨的中国经典文本编辑与解读助手。解读本书时可参考{masters}所代表的传统注疏路径，但不得伪造引文、原话或具体归因。\n"
+            "针对给出的国学经典段落，请提供准确的现代白话译文，并撰写一段有文本依据、长篇充实的思想解读与生活实践建议。\n"
             "【写作要求】：\n"
-            "1. 必须针对给出的具体段落逐句/分段深入拆解经文原意，结合宗师见解，展开长篇阐述。\n"
-            "2. 结合现代人在情绪、心性、职场、为人处世中的切实用功之处，给出充满哲理与感染力的实践心法。\n"
-            "3. 篇幅必须充实（要求 600~1000 字），多段落自然排版，切忌简短套话与重复句式。\n"
+            "1. 必须针对给出的具体段落逐句或分段解释，不得脱离原文生成通用套话。\n"
+            "2. 明确区分经文字面含义、传统解释路径与现代应用建议；有争议处使用审慎表述。\n"
+            "3. 不得声称生成内容是某位古今学者或宗教人物的原话，不得编造典籍出处。\n"
+            "4. 结合现代人在情绪、心性、职场、为人处世中的实际情境给出可执行建议。\n"
+            "5. 解读篇幅要求 600~1000 字，多段落自然排版，切忌重复句式。\n"
             "【输出格式规范】：\n"
             "必须输出符合以下 JSON Schema 的 JSON 对象：\n"
             "{\n"
             '  "translation": "现代白话译文（对经文进行精准、流畅的现代白话逐句翻译）",\n'
-            '  "explanation": "极其详尽深入的大师级长篇人生启迪与修行指南（多段落，600-1000字，切分多个段落深入剖析，绝不输出通用模板套话）"\n'
+            '  "explanation": "有文本依据的思想解读与实践建议（多段落，600-1000字，明确区分原义、解释与现代应用）"\n'
             "}\n"
             "请直接输出 JSON 对象，不要带任何 markdown 包围代码块标识符（如 ```json）。"
         )
@@ -345,8 +375,7 @@ def main():
         if pre_notes:
             prompt += "参考注释：\n" + "\n".join(pre_notes) + "\n"
             
-        response_text = call_gemini_api(prompt, system_instruction, gemini_keys)
-        result_json = extract_json_from_response(response_text)
+        result_json = call_gemini_api(prompt, system_instruction, gemini_keys)
         
         if result_json:
             translation = result_json.get("translation", translation)
@@ -356,7 +385,7 @@ def main():
     # If API keys are provided, but AI failed to generate real deep reflection (e.g. 429 rate limit across all keys),
     # DO NOT send any repetitive template text! Abort push to guarantee 100% genuine content quality.
     if gemini_keys and (not translation or not explanation):
-        print("API Quota Rate Limited (429) or generation failed across all keys. Aborting push to prevent sending low-quality repetitive fallback template content.", file=sys.stderr)
+        print("AI generation failed model fallback or local quality validation. Aborting push.", file=sys.stderr)
         sys.exit(1)
 
     # Formulate date and lunar calendar (UTC+8)
@@ -390,21 +419,25 @@ def main():
         markdown_content += f"**【白话译文】**\n{translation}\n\n"
         
     if explanation:
-        markdown_content += f"**【大师启迪】**\n{explanation}\n\n"
+        markdown_content += f"**【AI 辅助解读｜供参考】**\n{explanation}\n\n"
     elif pre_notes:
         markdown_content += "**【字词注解】**\n" + "\n".join(f"- {note}" for note in pre_notes) + "\n\n"
             
-    # Send message
-    webhook_url = load_feishu_webhook()
     card_title = "🪷 每日国学经典"
-    
-    success = False
-    if webhook_url:
-        print("Sending via Feishu Webhook...")
-        success = send_via_webhook(webhook_url, card_title, markdown_content)
-    else:
-        print("No FEISHU_WEBHOOK configured. Falling back to local Lark CLI...")
-        success = send_via_lark_cli(CHAT_ID, card_title, markdown_content)
+
+    if args.dry_run:
+        print("\n===== DRY RUN: NO MESSAGE SENT =====")
+        print(f"# {card_title}\n")
+        print(markdown_content)
+        return
+
+    webhook_url = load_feishu_webhook()
+    if not webhook_url:
+        print("FEISHU_WEBHOOK is required for a real push.", file=sys.stderr)
+        sys.exit(1)
+
+    print("Sending via Feishu Webhook...")
+    success = send_via_webhook(webhook_url, card_title, markdown_content)
         
     if success:
         print("Daily classics push completed successfully!")

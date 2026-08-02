@@ -11,6 +11,7 @@ document.addEventListener("DOMContentLoaded", () => {
   let isAutoMuyuOn = false;
   let showTranslation = false; // 默认不全局展开译文，点击段落才展开
   let showNotes = false;       // 默认不全局展开注释，点击段落才展开
+  let activeLoadSequence = 0;  // 防止快速切换时旧请求覆盖新经文
 
   // ===== DOM 元素引用 =====
   const body = document.body;
@@ -61,7 +62,8 @@ document.addEventListener("DOMContentLoaded", () => {
   function loadSettings() {
     // 主题
     const savedTheme = localStorage.getItem("zen-theme");
-    if (savedTheme) {
+    const validThemes = new Set(Array.from(themeDots).map(dot => dot.dataset.theme));
+    if (savedTheme && validThemes.has(savedTheme)) {
       activeTheme = savedTheme;
     }
     body.className = activeTheme;
@@ -70,21 +72,42 @@ document.addEventListener("DOMContentLoaded", () => {
     // 字号
     const savedFontSize = localStorage.getItem("zen-font-size");
     if (savedFontSize) {
-      fontSize = parseInt(savedFontSize, 10);
+      const parsedFontSize = parseInt(savedFontSize, 10);
+      if (Number.isFinite(parsedFontSize) && parsedFontSize >= 14 && parsedFontSize <= 32) {
+        fontSize = parsedFontSize;
+      }
     }
     updateFontSizeDisplay();
 
     // 书签
     const savedBookmarks = localStorage.getItem("zen-bookmarks");
     if (savedBookmarks) {
-      bookmarks = JSON.parse(savedBookmarks);
+      try {
+        const parsedBookmarks = JSON.parse(savedBookmarks);
+        if (Array.isArray(parsedBookmarks)) {
+          bookmarks = parsedBookmarks.filter(bookmark =>
+            bookmark &&
+            typeof bookmark.id === "string" &&
+            typeof bookmark.sutraId === "string" &&
+            typeof bookmark.excerpt === "string"
+          );
+        } else {
+          localStorage.removeItem("zen-bookmarks");
+        }
+      } catch (error) {
+        console.warn("已清除损坏的书签数据：", error);
+        localStorage.removeItem("zen-bookmarks");
+      }
     }
 
     // 功德计数
     const savedGongde = localStorage.getItem("zen-gongde-count");
     if (savedGongde) {
-      totalGongde = parseInt(savedGongde, 10);
-      gongdeCountSpan.textContent = totalGongde;
+      const parsedGongde = parseInt(savedGongde, 10);
+      if (Number.isFinite(parsedGongde) && parsedGongde >= 0) {
+        totalGongde = parsedGongde;
+        gongdeCountSpan.textContent = totalGongde;
+      }
     }
 
     // 译文 & 注释显示状态
@@ -133,20 +156,29 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // 保存设置
   function saveSettings(key, value) {
-    localStorage.setItem(key, value);
+    try {
+      localStorage.setItem(key, value);
+    } catch (error) {
+      console.warn(`无法保存设置 ${key}：`, error);
+    }
   }
 
   // ===== 渲染经文列表 =====
   function renderSutraList(filterQuery = "") {
     sutraListContainer.innerHTML = "";
+    const normalizedQuery = filterQuery.trim().toLocaleLowerCase("zh-CN");
     
     // 按门类对经文进行分组
     const categories = {};
     window.SUTRA_DATA.forEach(sutra => {
       // 过滤搜索内容
-      if (filterQuery && 
-          !sutra.title.includes(filterQuery) && 
-          !sutra.introduction.includes(filterQuery)) {
+      const searchableText = [
+        sutra.title,
+        sutra.translator,
+        sutra.introduction,
+        ...(sutra.tags || [])
+      ].join(" ").toLocaleLowerCase("zh-CN");
+      if (normalizedQuery && !searchableText.includes(normalizedQuery)) {
         return;
       }
       
@@ -211,13 +243,18 @@ document.addEventListener("DOMContentLoaded", () => {
   // ===== 加载与渲染经文文章 =====
   function loadSutra(sutraId) {
     currentSutraId = sutraId;
+    const loadSequence = ++activeLoadSequence;
     const catalogItem = window.SUTRA_DATA.find(s => s.id === sutraId);
-    if (!catalogItem) return;
+    if (!catalogItem) return Promise.resolve(false);
 
     // 平滑淡出，并显示加载状态
     readerArticle.classList.add("fade-out");
-    
-    setTimeout(() => {
+
+    return new Promise(resolve => setTimeout(() => {
+      if (loadSequence !== activeLoadSequence) {
+        resolve(false);
+        return;
+      }
       readerArticle.innerHTML = `
         <div style="text-align: center; padding: 120px 0; font-family: 'Noto Serif SC', serif; font-size: 18px; color: var(--text-secondary); letter-spacing: 2px;">
           <span class="brand-icon" style="display:inline-block; font-size: 36px; animation: lotus-pulse 2s infinite ease-in-out; margin-bottom: 20px;">🪷</span>
@@ -235,10 +272,18 @@ document.addEventListener("DOMContentLoaded", () => {
           return response.json();
         })
         .then(sutra => {
+          if (loadSequence !== activeLoadSequence) {
+            resolve(false);
+            return;
+          }
           // 淡出加载动画
           readerArticle.classList.add("fade-out");
           
           setTimeout(() => {
+            if (loadSequence !== activeLoadSequence) {
+              resolve(false);
+              return;
+            }
             // 根据是否有译注数据决定显示/隐藏控制按钮组
             const hasTranslation = sutra.chapters.length > 0 && 
                                    sutra.chapters[0].paragraphs.length > 0 && 
@@ -341,9 +386,14 @@ document.addEventListener("DOMContentLoaded", () => {
 
             // 绑定段落书签点击事件
             setupParagraphListeners();
+            resolve(true);
           }, 250);
         })
         .catch(err => {
+          if (loadSequence !== activeLoadSequence) {
+            resolve(false);
+            return;
+          }
           console.error(err);
           readerArticle.innerHTML = `
             <div style="text-align: center; padding: 100px 24px; font-family: 'Noto Serif SC', serif; color: var(--text-secondary);">
@@ -358,8 +408,10 @@ document.addEventListener("DOMContentLoaded", () => {
               </p>
             </div>
           `;
+          readerArticle.classList.remove("fade-out");
+          resolve(false);
         });
-    }, 250);
+    }, 250));
   }
 
   // 段落交互事件（展开/折叠及双击书签控制）
@@ -487,9 +539,10 @@ document.addEventListener("DOMContentLoaded", () => {
           const activeSutraItem = document.querySelector(`.sutra-item[data-id="${b.sutraId}"]`);
           if (activeSutraItem) activeSutraItem.classList.add("active");
           
-          loadSutra(b.sutraId);
-          // 等待加载渲染完成后滚动
-          setTimeout(() => scrollToParagraph(b.id), 300);
+          // 等待目标经文真正渲染完成后再定位
+          loadSutra(b.sutraId).then(loaded => {
+            if (loaded) scrollToParagraph(b.id);
+          });
         } else {
           scrollToParagraph(b.id);
         }

@@ -1,0 +1,167 @@
+import contextlib
+import hashlib
+import io
+import json
+from pathlib import Path
+import unittest
+from unittest import mock
+
+import push_daily_classics as pusher
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+class FakeGeminiResponse:
+    def __init__(self, payload):
+        self.payload = payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        return False
+
+    def read(self):
+        return json.dumps(self.payload, ensure_ascii=False).encode("utf-8")
+
+
+class GeneratedContentValidationTests(unittest.TestCase):
+    def test_accepts_valid_content_and_trims_whitespace(self):
+        result = pusher.validate_generated_content({
+            "translation": "  这是一段长度足够的现代白话译文。  ",
+            "explanation": " 解" * 600
+        })
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["translation"], "这是一段长度足够的现代白话译文。")
+        self.assertGreaterEqual(len(result["explanation"]), pusher.MIN_EXPLANATION_LENGTH)
+
+    def test_rejects_wrong_types_and_short_explanation(self):
+        self.assertIsNone(pusher.validate_generated_content([]))
+        self.assertIsNone(pusher.validate_generated_content({
+            "translation": ["不是字符串"],
+            "explanation": "足够长" * 300
+        }))
+        self.assertIsNone(pusher.validate_generated_content({
+            "translation": "这是一段长度足够的现代白话译文。",
+            "explanation": "过短"
+        }))
+
+    def test_rejects_excessively_long_explanation(self):
+        self.assertIsNone(pusher.validate_generated_content({
+            "translation": "这是一段长度足够的现代白话译文。",
+            "explanation": "长" * (pusher.MAX_EXPLANATION_LENGTH + 1)
+        }))
+
+
+class GeminiRequestTests(unittest.TestCase):
+    def test_uses_current_model_schema_and_api_key_header(self):
+        generated = {
+            "translation": "这是一段长度足够的现代白话译文。",
+            "explanation": "解" * pusher.MIN_EXPLANATION_LENGTH
+        }
+        api_payload = {
+            "candidates": [{
+                "content": {
+                    "parts": [{"text": json.dumps(generated, ensure_ascii=False)}]
+                }
+            }]
+        }
+        captured_request = None
+
+        def fake_urlopen(request, timeout):
+            nonlocal captured_request
+            captured_request = request
+            self.assertEqual(timeout, 45)
+            return FakeGeminiResponse(api_payload)
+
+        with mock.patch("push_daily_classics.urllib.request.urlopen", side_effect=fake_urlopen):
+            result = pusher.call_gemini_api("prompt", "system", ["secret-key"])
+
+        self.assertEqual(result, generated)
+        self.assertIn(pusher.MODEL_CANDIDATES[0], captured_request.full_url)
+        self.assertNotIn("secret-key", captured_request.full_url)
+        self.assertEqual(captured_request.get_header("X-goog-api-key"), "secret-key")
+
+        request_body = json.loads(captured_request.data.decode("utf-8"))
+        generation_config = request_body["generationConfig"]
+        self.assertEqual(generation_config["responseMimeType"], "application/json")
+        self.assertEqual(
+            generation_config["responseSchema"]["required"],
+            ["translation", "explanation"]
+        )
+
+
+class CommandLineTests(unittest.TestCase):
+    def test_dry_run_does_not_send(self):
+        output = io.StringIO()
+        with (
+            mock.patch("push_daily_classics.load_gemini_api_keys", return_value=[]),
+            mock.patch("push_daily_classics.send_via_webhook") as send_mock,
+            contextlib.redirect_stdout(output),
+            contextlib.redirect_stderr(io.StringIO())
+        ):
+            pusher.main(["--dry-run"])
+
+        send_mock.assert_not_called()
+        self.assertIn("DRY RUN: NO MESSAGE SENT", output.getvalue())
+
+    def test_real_push_requires_gemini_key(self):
+        with (
+            mock.patch("push_daily_classics.load_gemini_api_keys", return_value=[]),
+            contextlib.redirect_stderr(io.StringIO()),
+            self.assertRaises(SystemExit) as raised
+        ):
+            pusher.main([])
+
+        self.assertEqual(raised.exception.code, 1)
+
+
+class TanjingDataTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with (PROJECT_ROOT / "data" / "tanjing.json").open(encoding="utf-8") as source:
+            cls.data = json.load(source)
+
+    def test_has_all_ten_chapters_in_order(self):
+        self.assertEqual(
+            [chapter["title"] for chapter in self.data["chapters"]],
+            [
+                "自序品第一",
+                "般若品第二",
+                "决疑品第三",
+                "定慧品第四",
+                "妙行品第五",
+                "忏悔品第六",
+                "机缘品第七",
+                "顿渐品第八",
+                "护法品第九",
+                "付嘱品第十",
+            ],
+        )
+
+    def test_chapter_titles_are_not_embedded_in_paragraphs(self):
+        text = "".join(
+            paragraph
+            for chapter in self.data["chapters"]
+            for paragraph in chapter["paragraphs"]
+        )
+        for title in ("决疑品第三", "妙行品第五", "护法品第九"):
+            self.assertNotIn(title, text)
+
+    def test_reviewed_body_matches_snapshot(self):
+        text = "".join(
+            paragraph
+            for chapter in self.data["chapters"]
+            for paragraph in chapter["paragraphs"]
+        )
+        self.assertEqual(len(text), 24532)
+        self.assertEqual(
+            hashlib.sha256(text.encode("utf-8")).hexdigest(),
+            "0af388905e1c662246765ba62288030a407cdbe53fca859069e607ea31b7e0d1",
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

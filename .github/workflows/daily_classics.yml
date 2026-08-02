@@ -4,7 +4,13 @@ on:
   # schedule:
   #   # Runs at 23:27 UTC daily (which is exactly 07:27 AM Beijing Time)
   #   - cron: '27 23 * * *'
-  workflow_dispatch: # Allows manual trigger from GitHub UI
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Generate and validate the card without sending it to Feishu
+        required: true
+        default: true
+        type: boolean
 
 jobs:
   push:
@@ -26,5 +32,10 @@ jobs:
         env:
           FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          python push_daily_classics.py
+          if [ "$DRY_RUN" = "true" ]; then
+            python push_daily_classics.py --dry-run
+          else
+            python push_daily_classics.py
+          fi
