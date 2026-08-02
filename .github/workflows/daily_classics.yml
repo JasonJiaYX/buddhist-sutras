@@ -1,9 +1,9 @@
 name: Daily Chinese Classics Feishu Pusher
 
 on:
-  schedule:
-    # Runs at 23:27 UTC daily (which is exactly 07:27 AM Beijing Time)
-    - cron: '27 23 * * *'
+  # schedule:
+  #   # Runs at 23:27 UTC daily (which is exactly 07:27 AM Beijing Time)
+  #   - cron: '27 23 * * *'
   workflow_dispatch: # Allows manual trigger from GitHub UI
 
 jobs:
