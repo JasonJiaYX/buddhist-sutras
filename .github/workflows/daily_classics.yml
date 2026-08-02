@@ -1,9 +1,9 @@
 name: Daily Chinese Classics Feishu Pusher
 
 on:
-  # schedule:
-  #   # Runs at 23:27 UTC daily (which is exactly 07:27 AM Beijing Time)
-  #   - cron: '27 23 * * *'
+  schedule:
+    # 23:27 UTC = 07:27 Beijing Time (scheduled runs may start a little late).
+    - cron: '27 23 * * *'
   workflow_dispatch:
     inputs:
       dry_run:
@@ -32,7 +32,8 @@ jobs:
         env:
           FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          DRY_RUN: ${{ inputs.dry_run }}
+          # Scheduled runs always send; manual runs use the selected input.
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
         run: |
           if [ "$DRY_RUN" = "true" ]; then
             python push_daily_classics.py --dry-run

@@ -11,6 +11,12 @@ MODEL_CANDIDATES = ["gemini-3.6-flash", "gemini-3.5-flash-lite"]
 MIN_TRANSLATION_LENGTH = 10
 MIN_EXPLANATION_LENGTH = 600
 MAX_EXPLANATION_LENGTH = 1200
+REQUIRED_EXPLANATION_HEADINGS = (
+    "【原文要义】",
+    "【人生启迪】",
+    "【今日一事】",
+    "【自省一问】",
+)
 
 # Available classics JSON files in data/
 CLASSICS_FILES = [
@@ -184,6 +190,11 @@ def validate_generated_content(result):
         return None
     if not MIN_EXPLANATION_LENGTH <= len(explanation) <= MAX_EXPLANATION_LENGTH:
         return None
+    heading_positions = [explanation.find(heading) for heading in REQUIRED_EXPLANATION_HEADINGS]
+    if any(position < 0 for position in heading_positions):
+        return None
+    if heading_positions != sorted(heading_positions):
+        return None
 
     return {
         "translation": translation,
@@ -352,19 +363,24 @@ def main(argv=None):
         print(f"Calling Gemini API across {len(gemini_keys)} keys for deep master-level translation and reflection...")
         masters = BOOK_MASTERS.get(selected_file, "钱穆、南怀瑾等诸子百家解读大师")
         system_instruction = (
-            f"你是一位严谨的中国经典文本编辑与解读助手。解读本书时可参考{masters}所代表的传统注疏路径，但不得伪造引文、原话或具体归因。\n"
-            "针对给出的国学经典段落，请提供准确的现代白话译文，并撰写一段有文本依据、长篇充实的思想解读与生活实践建议。\n"
+            f"你是一位严谨、克制而有洞察力的中国经典人生解读者。解读本书时可参考{masters}所代表的传统注疏路径，但不得伪造引文、原话或具体归因。\n"
+            "你的目标不是复述常识、堆砌名言或提供廉价安慰，而是帮助读者借一小段经典，看清一个真实的人生问题及其内在机制。\n"
             "【写作要求】：\n"
-            "1. 必须针对给出的具体段落逐句或分段解释，不得脱离原文生成通用套话。\n"
-            "2. 明确区分经文字面含义、传统解释路径与现代应用建议；有争议处使用审慎表述。\n"
-            "3. 不得声称生成内容是某位古今学者或宗教人物的原话，不得编造典籍出处。\n"
-            "4. 结合现代人在情绪、心性、职场、为人处世中的实际情境给出可执行建议。\n"
-            "5. 解读篇幅要求 600~1000 字，多段落自然排版，切忌重复句式。\n"
+            "1. 白话译文必须准确、完整、流畅；不确定的字义或解释要使用审慎表述。\n"
+            "2. 先从原文中找出一个最核心的矛盾或洞见，并说明它如何由原文推出，不得脱离文本生成通用鸡汤。\n"
+            "3. 人生启迪必须形成清晰链条：原文判断 → 人性或处境的机制 → 当代生活中的表现 → 可执行的选择。\n"
+            "4. 可从欲望与恐惧、得失与执着、关系与边界、选择与责任、痛苦与局限、自我认知与内在秩序中选择最贴合原文的主题；不要强行套入职场。\n"
+            "5. explanation 内使用以下四个小标题自然展开：【原文要义】【人生启迪】【今日一事】【自省一问】。\n"
+            "6. 【今日一事】只给一个当天可以完成的具体行动；【自省一问】只提出一个值得诚实回答的问题。\n"
+            "7. 明确区分经文字面含义、传统解释路径与现代延伸；有争议处不得包装成定论。\n"
+            "8. 不得声称生成内容是某位古今学者或宗教人物的原话，不得编造典籍出处。\n"
+            "9. 语言应清醒、平实、有穿透力，不说教，不故作玄奥，不夸大，不使用空泛的励志套话。\n"
+            "10. explanation 总长度为 600~1000 个汉字，多段落自然排版，避免重复。\n"
             "【输出格式规范】：\n"
             "必须输出符合以下 JSON Schema 的 JSON 对象：\n"
             "{\n"
             '  "translation": "现代白话译文（对经文进行精准、流畅的现代白话逐句翻译）",\n'
-            '  "explanation": "有文本依据的思想解读与实践建议（多段落，600-1000字，明确区分原义、解释与现代应用）"\n'
+            '  "explanation": "有文本依据的人生启迪，依次包含【原文要义】【人生启迪】【今日一事】【自省一问】（600-1000字）"\n'
             "}\n"
             "请直接输出 JSON 对象，不要带任何 markdown 包围代码块标识符（如 ```json）。"
         )
@@ -419,7 +435,7 @@ def main(argv=None):
         markdown_content += f"**【白话译文】**\n{translation}\n\n"
         
     if explanation:
-        markdown_content += f"**【AI 辅助解读｜供参考】**\n{explanation}\n\n"
+        markdown_content += f"**【人生启迪｜AI 辅助解读】**\n{explanation}\n\n"
     elif pre_notes:
         markdown_content += "**【字词注解】**\n" + "\n".join(f"- {note}" for note in pre_notes) + "\n\n"
             

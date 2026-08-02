@@ -12,6 +12,16 @@ import push_daily_classics as pusher
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
+def make_valid_explanation():
+    sections = [
+        "【原文要义】" + "义" * 150,
+        "【人生启迪】" + "悟" * 280,
+        "【今日一事】" + "行" * 100,
+        "【自省一问】" + "问" * 80,
+    ]
+    return "\n\n".join(sections)
+
+
 class FakeGeminiResponse:
     def __init__(self, payload):
         self.payload = payload
@@ -30,7 +40,7 @@ class GeneratedContentValidationTests(unittest.TestCase):
     def test_accepts_valid_content_and_trims_whitespace(self):
         result = pusher.validate_generated_content({
             "translation": "  这是一段长度足够的现代白话译文。  ",
-            "explanation": " 解" * 600
+            "explanation": f"  {make_valid_explanation()}  "
         })
 
         self.assertIsNotNone(result)
@@ -54,12 +64,27 @@ class GeneratedContentValidationTests(unittest.TestCase):
             "explanation": "长" * (pusher.MAX_EXPLANATION_LENGTH + 1)
         }))
 
+    def test_requires_life_insight_sections_in_order(self):
+        self.assertIsNone(pusher.validate_generated_content({
+            "translation": "这是一段长度足够的现代白话译文。",
+            "explanation": "没有指定栏目。" + "解" * 700,
+        }))
+        self.assertIsNone(pusher.validate_generated_content({
+            "translation": "这是一段长度足够的现代白话译文。",
+            "explanation": (
+                "【人生启迪】" + "悟" * 300
+                + "【原文要义】" + "义" * 200
+                + "【今日一事】" + "行" * 100
+                + "【自省一问】" + "问" * 100
+            ),
+        }))
+
 
 class GeminiRequestTests(unittest.TestCase):
     def test_uses_current_model_schema_and_api_key_header(self):
         generated = {
             "translation": "这是一段长度足够的现代白话译文。",
-            "explanation": "解" * pusher.MIN_EXPLANATION_LENGTH
+            "explanation": make_valid_explanation()
         }
         api_payload = {
             "candidates": [{
@@ -161,6 +186,16 @@ class TanjingDataTests(unittest.TestCase):
             hashlib.sha256(text.encode("utf-8")).hexdigest(),
             "0af388905e1c662246765ba62288030a407cdbe53fca859069e607ea31b7e0d1",
         )
+
+
+class WorkflowTests(unittest.TestCase):
+    def test_daily_schedule_is_enabled_for_real_push(self):
+        workflow = (PROJECT_ROOT / ".github" / "workflows" / "daily_classics.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("schedule:", workflow)
+        self.assertIn("cron: '27 23 * * *'", workflow)
+        self.assertIn("github.event_name == 'workflow_dispatch'", workflow)
 
 
 if __name__ == "__main__":
