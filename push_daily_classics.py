@@ -23,7 +23,7 @@ CLASSICS_FILES = [
     "daodejing.json", "taishang.json", "qingjingjing.json", 
     "lunyu.json", "zhong-yong.json", "liaofan.json", 
     "yinzhiwen.json", "xin-jing.json", "jingang-jing.json", 
-    "pumen-pin.json", "yijing.json", "zhuangzi.json", "tanjing.json",
+    "pumen-pin.json", "zhong-lun.json", "yijing.json", "zhuangzi.json", "tanjing.json",
     "chuanxilu.json"
 ]
 
@@ -39,6 +39,7 @@ BOOK_MASTERS = {
     "xin-jing.json": "玄奘法师、六祖慧能、印顺导师、圣严法师等禅宗与大乘般若空性宗师",
     "jingang-jing.json": "鸠摩罗什、六祖慧能（金刚经口诀）、傅大士、昭明太子等金刚般若要义宗师",
     "pumen-pin.json": "竺法护、鸠摩罗什、印光大师、太虚大师等观音普门圆通与慈悲度生法门大师",
+    "zhong-lun.json": "龙树菩萨、梵志青目、鸠摩罗什、吉藏大师（中观论疏）、印顺导师（中观论颂讲记）等中观缘起性空与八不中道宗师",
     "yijing.json": "王弼、程颐（伊川易传）、朱熹（周易本义）、南怀瑾（易经杂说）等易经象数与义理宗师",
     "zhuangzi.json": "郭象（庄子注）、成玄英（庄子疏）、陈鼓应（庄子今注今译）、南怀瑾（庄子諵譁）等庄子逍遥义理与玄学宗师",
     "tanjing.json": "六祖惠能、憨山大师（坛经直解）、南怀瑾（如何修证佛法）、圣严法师等禅宗心地法门与直指见性宗师",

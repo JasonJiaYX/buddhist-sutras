@@ -188,6 +188,25 @@ class TanjingDataTests(unittest.TestCase):
         )
 
 
+class ZhonglunDataTests(unittest.TestCase):
+    def test_is_registered_in_pusher_with_commentary_lineage(self):
+        self.assertIn("zhong-lun.json", pusher.CLASSICS_FILES)
+        self.assertIn("zhong-lun.json", pusher.BOOK_MASTERS)
+
+    def test_has_preface_and_all_27_chapters_and_extracts_cleanly(self):
+        with (PROJECT_ROOT / "data" / "zhong-lun.json").open(encoding="utf-8") as source:
+            data = json.load(source)
+
+        chapters = data["chapters"]
+        self.assertEqual(len(chapters), 28)
+        self.assertEqual(chapters[0]["title"], "釋僧叡序")
+        self.assertEqual(chapters[1]["title"], "1 觀因緣品")
+        self.assertEqual(chapters[-1]["title"], "27 觀邪見品")
+
+        orig, _, _ = pusher.extract_meaningful_paragraph(chapters[1], 1)
+        self.assertGreaterEqual(len(orig), 60)
+
+
 class WorkflowTests(unittest.TestCase):
     def test_daily_schedule_is_enabled_for_real_push(self):
         workflow = (PROJECT_ROOT / ".github" / "workflows" / "daily_classics.yml").read_text(
