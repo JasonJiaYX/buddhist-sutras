@@ -7,10 +7,16 @@ import time
 import urllib.request
 from urllib.error import HTTPError
 
-MODEL_CANDIDATES = ["gemini-3.6-flash", "gemini-3.5-flash-lite"]
+MODEL_CANDIDATES = [
+    "gemini-3.8-flash",
+    "gemini-4-hydrogen",
+    "gemini-3.6-flash",
+    "gemini-3.5-flash-lite",
+]
+REQUEST_TIMEOUT_SECONDS = 90
 MIN_TRANSLATION_LENGTH = 10
-MIN_EXPLANATION_LENGTH = 600
-MAX_EXPLANATION_LENGTH = 1200
+MIN_EXPLANATION_LENGTH = 400
+MAX_EXPLANATION_LENGTH = 1500
 REQUIRED_EXPLANATION_HEADINGS = (
     "【原文要义】",
     "【人生启迪】",
@@ -117,7 +123,7 @@ def call_gemini_api(prompt, system_instruction, api_keys):
                         },
                         "required": ["translation", "explanation"]
                     },
-                    "maxOutputTokens": 4096
+                    "maxOutputTokens": 8192
                 }
             }
             req_data = json.dumps(contents).encode("utf-8")
@@ -133,19 +139,19 @@ def call_gemini_api(prompt, system_instruction, api_keys):
                         },
                         method="POST"
                     )
-                    with urllib.request.urlopen(req, timeout=45) as res:
+                    with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT_SECONDS) as res:
                         response_data = json.loads(res.read().decode("utf-8"))
                         candidates = response_data.get("candidates", [])
                         if candidates:
                             text = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "")
                             if text and text.strip():
                                 parsed = extract_json_from_response(text)
-                                validated = validate_generated_content(parsed)
+                                validated, reason = _validate_generated_content_with_reason(parsed)
                                 if validated:
                                     print(f"Successfully generated validated reflection using model {model} ({key_label})")
                                     return validated
                                 print(
-                                    f"Gemini response from {model} failed local quality validation; trying fallback.",
+                                    f"Gemini response from {model} failed local quality validation ({reason}); trying fallback.",
                                     file=sys.stderr
                                 )
                 except HTTPError as e:
@@ -153,11 +159,14 @@ def call_gemini_api(prompt, system_instruction, api_keys):
                     if e.code == 429:
                         time.sleep(3)
                         break  # Try next model or next key on 429
-                    elif e.code == 404:
+                    elif e.code in (400, 404):
                         break
+                    elif attempt == 0:
+                        time.sleep(3)
                 except Exception as e:
                     print(f"Gemini API ({key_label}, {model}, attempt {attempt+1}) failed: {e}", file=sys.stderr)
-                    time.sleep(2)
+                    if attempt == 0:
+                        time.sleep(3)
     return None
 
 def extract_json_from_response(text):
@@ -176,31 +185,41 @@ def extract_json_from_response(text):
         print(f"Failed to parse JSON from Gemini response: {e}\nRaw response: {text}", file=sys.stderr)
         return None
 
-def validate_generated_content(result):
+def _validate_generated_content_with_reason(result):
     if not isinstance(result, dict):
-        return None
+        return None, "response is not a JSON object"
 
     translation = result.get("translation")
     explanation = result.get("explanation")
     if not isinstance(translation, str) or not isinstance(explanation, str):
-        return None
+        return None, "translation or explanation is not a string"
 
     translation = translation.strip()
     explanation = explanation.strip()
     if len(translation) < MIN_TRANSLATION_LENGTH:
-        return None
+        return None, f"translation too short ({len(translation)} < {MIN_TRANSLATION_LENGTH})"
     if not MIN_EXPLANATION_LENGTH <= len(explanation) <= MAX_EXPLANATION_LENGTH:
-        return None
+        return (
+            None,
+            f"explanation length {len(explanation)} outside [{MIN_EXPLANATION_LENGTH}, {MAX_EXPLANATION_LENGTH}]",
+        )
     heading_positions = [explanation.find(heading) for heading in REQUIRED_EXPLANATION_HEADINGS]
-    if any(position < 0 for position in heading_positions):
-        return None
+    missing_headings = [
+        heading for heading, position in zip(REQUIRED_EXPLANATION_HEADINGS, heading_positions) if position < 0
+    ]
+    if missing_headings:
+        return None, f"missing required headings: {', '.join(missing_headings)}"
     if heading_positions != sorted(heading_positions):
-        return None
+        return None, "required headings are out of order"
 
     return {
         "translation": translation,
         "explanation": explanation
-    }
+    }, None
+
+def validate_generated_content(result):
+    validated, _ = _validate_generated_content_with_reason(result)
+    return validated
 
 def send_via_webhook(webhook_url, title, content_markdown):
     headers = {"Content-Type": "application/json"}

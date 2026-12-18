@@ -80,6 +80,29 @@ class GeneratedContentValidationTests(unittest.TestCase):
         }))
 
 
+    def test_accepts_relaxed_explanation_length_bounds(self):
+        short_valid = "\n\n".join([
+            "【原文要义】" + "义" * 100,
+            "【人生启迪】" + "悟" * 180,
+            "【今日一事】" + "行" * 80,
+            "【自省一问】" + "问" * 60,
+        ])
+        long_valid = "\n\n".join([
+            "【原文要义】" + "义" * 300,
+            "【人生启迪】" + "悟" * 650,
+            "【今日一事】" + "行" * 250,
+            "【自省一问】" + "问" * 200,
+        ])
+        self.assertIsNotNone(pusher.validate_generated_content({
+            "translation": "这是一段长度足够的现代白话译文。",
+            "explanation": short_valid,
+        }))
+        self.assertIsNotNone(pusher.validate_generated_content({
+            "translation": "这是一段长度足够的现代白话译文。",
+            "explanation": long_valid,
+        }))
+
+
 class GeminiRequestTests(unittest.TestCase):
     def test_uses_current_model_schema_and_api_key_header(self):
         generated = {
@@ -98,13 +121,16 @@ class GeminiRequestTests(unittest.TestCase):
         def fake_urlopen(request, timeout):
             nonlocal captured_request
             captured_request = request
-            self.assertEqual(timeout, 45)
+            self.assertEqual(timeout, pusher.REQUEST_TIMEOUT_SECONDS)
             return FakeGeminiResponse(api_payload)
 
         with mock.patch("push_daily_classics.urllib.request.urlopen", side_effect=fake_urlopen):
             result = pusher.call_gemini_api("prompt", "system", ["secret-key"])
 
         self.assertEqual(result, generated)
+        self.assertEqual(pusher.MODEL_CANDIDATES[0], "gemini-3.8-flash")
+        self.assertIn("gemini-4-hydrogen", pusher.MODEL_CANDIDATES)
+        self.assertIn("gemini-3.5-flash-lite", pusher.MODEL_CANDIDATES)
         self.assertIn(pusher.MODEL_CANDIDATES[0], captured_request.full_url)
         self.assertNotIn("secret-key", captured_request.full_url)
         self.assertEqual(captured_request.get_header("X-goog-api-key"), "secret-key")
@@ -112,6 +138,7 @@ class GeminiRequestTests(unittest.TestCase):
         request_body = json.loads(captured_request.data.decode("utf-8"))
         generation_config = request_body["generationConfig"]
         self.assertEqual(generation_config["responseMimeType"], "application/json")
+        self.assertEqual(generation_config["maxOutputTokens"], 8192)
         self.assertEqual(
             generation_config["responseSchema"]["required"],
             ["translation", "explanation"]
